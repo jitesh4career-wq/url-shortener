@@ -1,0 +1,28 @@
+# Build output
+target/
+
+# IntelliJ
+.idea/
+*.iml
+out/
+
+# VS Code / Eclipse
+.vscode/
+.classpath
+.project
+.settings/
+
+# macOS
+.DS_Store
+
+# Local secrets and env
+.env
+*.env
+application-local.yml
+
+# Logs
+*.log
+
+# Maven Wrapper downloads (the wrapper scripts and properties are committed)
+.mvn/wrapper/maven-wrapper.jar
+

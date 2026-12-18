@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SpotBugs exclusions. Add one only for a proven false positive, with a comment saying why.
+-->
+<FindBugsFilter>
+    <!--
+      EI_EXPOSE_REP2 on constructor-injected Spring beans: sharing collaborators is the point of
+      dependency injection; they are not value state the class owns.
+    -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+        <Class name="~com\.example\.urlshortener\..*"/>
+    </Match>
+</FindBugsFilter>
