@@ -7,7 +7,7 @@
 | Written by | Product Owner, Digital Marketing Platform |
 | Status | Ready for build |
 | Target releases | v1 (1.0.0), v2 (1.1.0), v3 (1.2.0) |
-| Design | [`PRODUCT_DESIGN.md`](PRODUCT_DESIGN.md) (target picture agreed with the product team) |
+| Design | `design.md`, produced in the build by the architect agent and approved by a human |
 
 ## Contents
 

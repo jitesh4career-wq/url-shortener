@@ -11,14 +11,14 @@ checks every change with policy rules and this repo's build, and tags a successf
 - Requirements: the product owner's epic with user stories per release, [`docs/EPIC.md`](docs/EPIC.md)
   (v1a link API with API keys, HTTPS and Redis cache; v1b client portal with Swagger sandbox; v2 update and expiry;
   v3 bulk).
-- Product design agreed before the build: [`docs/PRODUCT_DESIGN.md`](docs/PRODUCT_DESIGN.md).
+- Design: `docs/design.md`, written by the orchestrator's architect agent and approved by a human.
 - The agents write their own spec and design for each run: `docs/spec.md`, `docs/design.md`.
 
 ## What humans own here
 - `src/test/resources/features/**` and `src/test/java/**/acceptance/**`: the acceptance contract (Cucumber scenarios
   and their steps). Agents may not change it (policy CC-004).
 - `pom.xml` and database migrations: changes need human approval (SEC-003).
-- `docs/EPIC.md` and `docs/PRODUCT_DESIGN.md`: requirements and product design written by humans.
+- `docs/EPIC.md`: requirements written by the product owner.
 - `Dockerfile`, `docker-compose.yml`, `.env.example`, `caddy/` and `observability/`: the container image and the
   local stack (HTTPS proxy, PostgreSQL, Redis, Mailpit, Prometheus, Grafana).
 

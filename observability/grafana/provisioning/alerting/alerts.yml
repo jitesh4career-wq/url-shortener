@@ -1,4 +1,4 @@
-# Alert rules from docs/PRODUCT_DESIGN.md section 14. Notification channels are set per environment.
+# Alert rules for the service metrics (see observability/README.md). Notification channels are set per environment.
 apiVersion: 1
 
 groups:

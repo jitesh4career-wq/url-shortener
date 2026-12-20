@@ -1,7 +1,7 @@
 # Observability
 
 Prometheus collects the app's metrics from `/actuator/prometheus`; Grafana shows the **URL Shortener** dashboard
-and evaluates the alerts. Design: [`docs/PRODUCT_DESIGN.md` section 14](../docs/PRODUCT_DESIGN.md#14-observability).
+and evaluates the alerts.
 
 ## Contents
 
