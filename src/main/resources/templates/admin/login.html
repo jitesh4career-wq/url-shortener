@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{admin/layout :: head('Sign in')}"></head>
+<body>
+<main class="narrow">
+    <h1>Sign in to TrimMe</h1>
+    <p th:if="${error}" class="flash flash-error">Sign-in failed. Check your email and password, or try again later.</p>
+    <p th:if="${loggedOut}" class="flash">You are signed out.</p>
+    <p th:if="${expired}" class="flash">Your guest session has ended.</p>
+    <form th:action="@{/admin/login}" method="post" class="box">
+        <label for="username">Email</label>
+        <input id="username" name="username" type="email" autocomplete="username" required autofocus>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+    </form>
+    <div th:if="${guestsEnabled}" class="box guest-box">
+        <p><strong>No account yet?</strong> Try the API in the sandbox for 2 hours, no sign-up needed.</p>
+        <form th:action="@{/admin/guest}" method="post">
+            <button type="submit" class="btn btn-block">Try as guest</button>
+        </form>
+    </div>
+</main>
+</body>
+</html>

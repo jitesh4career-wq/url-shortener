@@ -1,5 +1,6 @@
 package com.example.urlshortener.config;
 
+import com.example.urlshortener.domain.AccountService;
 import com.example.urlshortener.domain.KeyHasher;
 import com.example.urlshortener.persistence.ApiKeyRepository;
 import org.slf4j.Logger;
@@ -10,7 +11,10 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-/** Creates the bootstrap client and its key (stored hashed) when configured, and warms up the Redis connection. */
+/**
+ * Creates the bootstrap client and its key (stored hashed) and the portal admin when configured, and warms up the
+ * Redis connection.
+ */
 @Component
 public class BootstrapInitializer implements ApplicationRunner {
 
@@ -18,14 +22,16 @@ public class BootstrapInitializer implements ApplicationRunner {
 
     private final ApiKeyRepository keys;
     private final StringRedisTemplate redis;
+    private final AccountService accounts;
     private final String environment;
     private final String key;
 
-    public BootstrapInitializer(ApiKeyRepository keys, StringRedisTemplate redis, AppProperties props,
+    public BootstrapInitializer(ApiKeyRepository keys, StringRedisTemplate redis, AppProperties props, AccountService accounts,
                                 @Value("${app.security.bootstrap-client-key:}") String key) {
         props.checkBootstrapKey(key);
         this.keys = keys;
         this.redis = redis;
+        this.accounts = accounts;
         this.environment = props.environment();
         this.key = key;
     }
@@ -35,6 +41,7 @@ public class BootstrapInitializer implements ApplicationRunner {
         if (!key.isEmpty()) {
             keys.ensureBootstrap(KeyHasher.sha256Hex(key), environment);
         }
+        accounts.ensureAdmin();
         try {
             redis.hasKey("warmup");
         } catch (RuntimeException e) {

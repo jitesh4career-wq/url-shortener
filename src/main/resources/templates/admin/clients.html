@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{admin/layout :: head('Clients')}"></head>
+<body>
+<header th:replace="~{admin/layout :: header}"></header>
+<main>
+    <h1>Clients</h1>
+    <p th:if="${created and !mailFailed}" class="flash">Client created. The temporary password was sent by email.</p>
+    <p th:if="${created and mailFailed}" class="flash flash-warn">Client created, but the email could not be sent.
+        Give the temporary password to the client another way.</p>
+    <p th:if="${problem != null}" class="flash flash-error" th:text="${problem}">problem</p>
+    <form th:action="@{/admin/clients}" method="post" class="box row">
+        <div><label for="name">Team name</label><input id="name" name="name" required maxlength="80"></div>
+        <div><label for="email">Email (user ID)</label><input id="email" name="email" type="email" required></div>
+        <div class="end"><button type="submit" class="btn btn-primary">Create client</button></div>
+    </form>
+    <p class="muted"><span th:text="${activeGuests}">0</span> active guest session(s) in the sandbox.</p>
+    <table>
+        <thead><tr><th>Team</th><th>Email</th><th>Role</th><th>Created</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        <tr th:each="c : ${clients}" th:attr="data-email=${c.email()}">
+            <td th:text="${c.name()}">team</td>
+            <td th:text="${c.email()}">email</td>
+            <td th:text="${c.role()}">CLIENT</td>
+            <td th:text="${@fmt.time(c.createdAt())}">date</td>
+            <td><span th:class="${c.disabled()} ? 'label label-off' : 'label label-on'"
+                      th:text="${c.disabled()} ? 'disabled' : 'active'">active</span></td>
+            <td>
+                <form th:if="${!c.disabled() and c.role().name() == 'CLIENT'}"
+                      th:action="@{/admin/clients/{id}/disable(id=${c.id()})}" method="post" class="inline">
+                    <button type="submit" class="btn btn-danger btn-small">Disable</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>
