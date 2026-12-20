@@ -305,6 +305,20 @@ Actuator exposes `health`, `info` and `prometheus` without a key. The Redis heal
 - Link details always show the PostgreSQL count only when Redis is down, so clicks still pending in Redis appear again once Redis is back.
 - The service has no circuit breaker; with Redis unreachable each redirect can wait up to the 50 ms Redis timeout before falling back.
 
+### Open review findings (v1a)
+
+The orchestrator's reviewer accepted the behaviour (all 27 acceptance scenarios and 7 integration tests pass) but
+asked for more work before production. The full list is in [`docs/review.md`](docs/review.md); the main items:
+
+- **B1:** many tests from [`docs/test-plan.md`](docs/test-plan.md) are not written yet: Redis and PostgreSQL outage
+  tests, exactly-once flush tests, parallel alias creation, and unit tests for the services.
+- **M1:** the domain uses the persistence classes directly instead of ports (design D1).
+- **M2:** Lettuce is not set to reject commands while Redis is disconnected, so a click can be counted twice
+  during Redis trouble.
+- **M3:** the Hikari connection timeout and a scheduler pool of 2 or more are not configured.
+- **M4:** errors raised outside Spring MVC are not returned as `application/problem+json`.
+- **M5:** the 8 KiB body limit does not cover chunked request bodies (see above).
+
 ## Build and test
 
 Needs JDK 21+ and **Docker running** (tests start throwaway PostgreSQL 17 and Redis 8 containers with Testcontainers).
