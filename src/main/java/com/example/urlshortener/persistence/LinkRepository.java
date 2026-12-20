@@ -57,6 +57,21 @@ public class LinkRepository {
                 .update() == 1;
     }
 
+    /** Number of links of this client that are not deleted. */
+    public long countActive(UUID clientId) {
+        return jdbc.sql("SELECT count(*) FROM links WHERE client_id = :client AND deleted_at IS NULL")
+                .param("client", clientId)
+                .query(Long.class)
+                .single();
+    }
+
+    /** Soft-deletes every active link of a client; the purge reconciler then writes the cache gone markers. */
+    public int softDeleteAll(UUID clientId) {
+        return jdbc.sql("UPDATE links SET deleted_at = now(), cache_purged = false WHERE client_id = :client AND deleted_at IS NULL")
+                .param("client", clientId)
+                .update();
+    }
+
     public void markPurged(String code) {
         jdbc.sql("UPDATE links SET cache_purged = true WHERE code = :code").param("code", code).update();
     }

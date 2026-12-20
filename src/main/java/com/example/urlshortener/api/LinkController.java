@@ -34,8 +34,10 @@ public class LinkController {
 
     @PostMapping
     public ResponseEntity<CreateLinkResponse> create(@RequestAttribute(ApiKeyFilter.CLIENT_ATTRIBUTE) UUID clientId,
+                                                     @RequestAttribute(name = ApiKeyFilter.GUEST_ATTRIBUTE, required = false)
+                                                     Boolean guest,
                                                      @RequestBody CreateLinkRequest body) {
-        LinkRow row = links.create(clientId, body.url(), body.alias());
+        LinkRow row = links.create(clientId, body.url(), body.alias(), Boolean.TRUE.equals(guest));
         URI location = URI.create(props.publicBaseUrl() + "/api/v1/urls/" + row.code());
         return ResponseEntity.created(location).body(new CreateLinkResponse(row.code(), shortUrl(row.code()), row.url(),
                 DateTimeFormatter.ISO_INSTANT.format(row.createdAt())));

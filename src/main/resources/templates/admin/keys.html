@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{admin/layout :: head('API keys')}"></head>
+<body>
+<header th:replace="~{admin/layout :: header}"></header>
+<main>
+    <h1>API keys</h1>
+    <p th:if="${passwordChanged}" class="flash">Your password is saved.</p>
+    <p th:if="${problem != null}" class="flash flash-error" th:text="${problem}">problem</p>
+    <p class="muted">Use a key as <code>Authorization: Bearer &lt;key&gt;</code>.
+        <span th:if="${sandbox}">Try it in the <a href="/swagger-ui.html">API sandbox</a>.</span></p>
+    <form th:action="@{/admin/keys}" method="post" class="box row">
+        <div><label for="name">Key name</label><input id="name" name="name" required maxlength="64" placeholder="e.g. checkout"></div>
+        <div class="end"><button type="submit" class="btn btn-primary">Generate key</button></div>
+    </form>
+    <table>
+        <thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        <tr th:each="k : ${keys}" th:attr="data-key-name=${k.name()},data-status=${k.status()}">
+            <td th:text="${k.name()}">name</td>
+            <td><code th:text="${k.display()}">tm_test_…abcd</code></td>
+            <td th:text="${@fmt.time(k.createdAt())}">date</td>
+            <td th:text="${k.lastUsedAt() == null} ? 'never' : ${@fmt.time(k.lastUsedAt())}">never</td>
+            <td><span th:class="${k.active()} ? 'label label-on' : 'label label-off'" th:text="${k.status()}">active</span>
+                <span th:if="${k.active() and k.endsAt() != null}" class="muted"
+                      th:text="'until ' + ${@fmt.time(k.endsAt())}">until</span></td>
+            <td class="actions">
+                <form th:if="${k.active()}" th:action="@{/admin/keys/{id}/renew(id=${k.id()})}" method="post" class="inline">
+                    <button type="submit" class="btn btn-small">Renew</button>
+                </form>
+                <form th:if="${k.status() != 'revoked'}" th:action="@{/admin/keys/{id}/revoke(id=${k.id()})}" method="post"
+                      class="inline">
+                    <button type="submit" class="btn btn-danger btn-small">Revoke</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

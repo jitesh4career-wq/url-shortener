@@ -41,6 +41,10 @@ public class ApiException extends RuntimeException {
         return new ApiException(503, "unavailable", "Service unavailable", detail, List.of());
     }
 
+    public static ApiException rateLimited(String detail) {
+        return new ApiException(429, "rate-limited", "Too many requests", detail, List.of());
+    }
+
     public static ApiException validation(List<FieldError> errors) {
         return new ApiException(400, "validation", "Invalid request", "The request is not valid.", errors);
     }

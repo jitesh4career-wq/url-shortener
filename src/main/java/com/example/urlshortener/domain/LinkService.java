@@ -1,6 +1,7 @@
 package com.example.urlshortener.domain;
 
 import com.example.urlshortener.config.AppProperties;
+import com.example.urlshortener.config.PortalProperties;
 import com.example.urlshortener.domain.ApiException.FieldError;
 import com.example.urlshortener.persistence.LinkCache;
 import com.example.urlshortener.persistence.LinkRepository;
@@ -27,19 +28,29 @@ public class LinkService {
     private final ClickService clicks;
     private final MeterRegistry registry;
     private final String baseHost;
+    private final int guestMaxLinks;
 
     public LinkService(LinkRepository links, LinkCache cache, CodeGenerator generator, ClickService clicks,
-                       MeterRegistry registry, AppProperties props) {
+                       MeterRegistry registry, AppProperties props, PortalProperties portal) {
         this.links = links;
         this.cache = cache;
         this.generator = generator;
         this.clicks = clicks;
         this.registry = registry;
         this.baseHost = props.baseHost();
+        this.guestMaxLinks = portal.guest().maxLinks();
     }
 
-    /** Creates a link. The raw values come straight from the JSON body, so their types are checked here. */
+    /** Creates a link for a normal client. */
     public LinkRow create(UUID clientId, Object url, Object alias) {
+        return create(clientId, url, alias, false);
+    }
+
+    /**
+     * Creates a link. The raw values come straight from the JSON body, so their types are checked here. A guest may
+     * hold at most the configured number of active links.
+     */
+    public LinkRow create(UUID clientId, Object url, Object alias, boolean guest) {
         List<FieldError> errors = new ArrayList<>();
         String target = null;
         if (url instanceof String text) {
@@ -65,6 +76,9 @@ public class LinkService {
         }
         if (!errors.isEmpty()) {
             throw ApiException.validation(errors);
+        }
+        if (guest && links.countActive(clientId) >= guestMaxLinks) {
+            throw ApiException.rateLimited("Guest keys allow at most " + guestMaxLinks + " links.");
         }
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         String code;

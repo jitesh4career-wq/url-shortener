@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{admin/layout :: head('New API key')}"></head>
+<body>
+<header th:replace="~{admin/layout :: header}"></header>
+<main class="narrow">
+    <h1 th:text="${renewed} ? 'Key renewed' : 'Key generated'">Key generated</h1>
+    <p class="flash flash-warn">Copy or download this key now. It is shown only once and cannot be shown again.
+        <span th:if="${renewed}">The old key keeps working for the overlap period, so you can switch without downtime.</span></p>
+    <div class="box">
+        <label>Key <strong th:text="${keyName}">name</strong></label>
+        <code id="new-key" class="key" th:text="${plainKey}">tm_test_...</code>
+        <div class="row-buttons">
+            <button type="button" id="copy-key" class="btn btn-primary" data-target="new-key">Copy</button>
+            <button type="button" id="download-key" class="btn" data-target="new-key" th:attr="data-file=${fileName}"
+                    th:text="'Download ' + ${fileName}">Download</button>
+        </div>
+    </div>
+    <p><a th:href="@{/admin/keys}">Back to API keys</a><span th:if="${sandbox}"> · <a href="/swagger-ui.html">Try it in the API sandbox</a></span></p>
+</main>
+<script th:src="@{/js/key.js}"></script>
+</body>
+</html>

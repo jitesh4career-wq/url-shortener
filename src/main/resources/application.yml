@@ -14,8 +14,23 @@ spring:
       timeout: 50ms
       connect-timeout: 500ms
 
+  task:
+    scheduling:
+      pool:
+        size: 2
+
 server:
   port: 8080
+  # Behind Caddy: take the client IP and https scheme from X-Forwarded-* (Tomcat trusts only private-network proxies)
+  forward-headers-strategy: native
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: TRIMME_SESSION
+        http-only: true
+        secure: true
+        same-site: lax
   tomcat:
     accesslog:
       enabled: false
@@ -39,3 +54,8 @@ management:
       percentiles-histogram:
         http.server.requests: true
         urls.redirect: true
+
+springdoc:
+  paths-to-match: /api/**
+  swagger-ui:
+    path: /swagger-ui.html

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{admin/layout :: head('Guest sandbox')}"></head>
+<body>
+<header th:replace="~{admin/layout :: header}"></header>
+<main class="narrow">
+    <div th:if="${tooMany}">
+        <h1>Guest sandbox</h1>
+        <p class="flash flash-error">Too many guest sessions from your network. Please try again later.</p>
+        <p><a th:href="@{/admin/login}">Back to sign-in</a></p>
+    </div>
+    <div th:unless="${tooMany}">
+        <h1>Guest sandbox</h1>
+        <p>Your guest key works until <strong th:text="${@fmt.time(endsAt)}">time</strong>,
+            for at most <span th:text="${ratePerSecond}">1</span> request per second and
+            <span th:text="${maxLinks}">20</span> links. Guest links stop working when the key ends.</p>
+        <div th:if="${plainKey != null}" class="box">
+            <p class="flash flash-warn">Copy or download this key now. It is shown only once.</p>
+            <code id="new-key" class="key" th:text="${plainKey}">tm_test_...</code>
+            <div class="row-buttons">
+                <button type="button" id="copy-key" class="btn btn-primary" data-target="new-key">Copy</button>
+                <button type="button" id="download-key" class="btn" data-target="new-key" th:attr="data-file=${fileName}"
+                        th:text="'Download ' + ${fileName}">Download</button>
+            </div>
+        </div>
+        <p><a class="btn btn-primary" href="/swagger-ui.html">Open the API sandbox</a></p>
+    </div>
+</main>
+<script th:src="@{/js/key.js}"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title} + ' · TrimMe portal'">TrimMe portal</title>
+    <link rel="stylesheet" th:href="@{/css/portal.css}">
+</head>
+<body>
+<header th:fragment="header" class="topbar">
+    <a class="brand" th:href="@{/admin/keys}">TrimMe <span class="muted">portal</span></a>
+    <nav th:if="${user != null}">
+        <a th:if="${user.role().name() == 'ADMIN'}" th:href="@{/admin/clients}">Clients</a>
+        <a th:if="${user.role().name() != 'GUEST'}" th:href="@{/admin/keys}">API keys</a>
+        <a href="/swagger-ui.html">API sandbox</a>
+        <span class="muted" th:text="${user.username}">user</span>
+        <form th:action="@{/admin/logout}" method="post" class="inline">
+            <button type="submit" class="btn btn-link">Sign out</button>
+        </form>
+    </nav>
+</header>
+</body>
+</html>
