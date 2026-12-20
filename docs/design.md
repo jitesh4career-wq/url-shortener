@@ -1,4 +1,4 @@
-# Design: TrimMe v1a Link API (epic TRIM-1, stories TRIM-11 to TRIM-19)
+# Design: TrimMe v1a Link API and v1b Client portal (epic TRIM-1, stories TRIM-11 to TRIM-25)
 
 Status: draft for human review. Inputs: `docs/spec.md` (requirements `FR-n`, `NFR-n`), `docs/EPIC.md`, the acceptance scenarios in `src/test/resources/features/v1a-link-api/` and the human-owned `observability/` dashboard and alerts.
 
@@ -10,6 +10,9 @@ In short: a stateless Spring Boot service with a hexagonal layout. PostgreSQL is
 - PostgreSQL is the only source of truth. Redis can be lost without losing links or deletes. At most about one second of pending click counts can be lost after a hard Redis crash (spec A10, accepted).
 - No state that affects correctness lives only in one application instance, so instances can be added freely (NFR-2).
 - Nothing about the people who click is stored: no IP address, user agent, referrer or per-click row (NFR-4).
+- Section 20 adds the v1b client portal (TRIM-21 to TRIM-25) and guest access to the sandbox in the same
+  application. Sections 1 to 19 describe v1a and stay valid; where v1b changes them (security, key check), section
+  20 says so.
 - Section 16 stage 3 describes a **future** multi-region target. It is **not built in v1a**; it only shows that the v1a design can grow into it.
 
 ## 2. Package layout (hexagonal)
@@ -1142,3 +1145,540 @@ Tests are of three kinds. Unit tests (`*Test`) need no infrastructure. Integrati
 | D12 | Run at least two instances from the start; one PostgreSQL primary and one Redis are enough for year 1 | requirements.D1 |
 | D13 | Scaling path in three stages; stage 3 is a future multi-region target (CDN, two phases, Kafka, central observability, residency) and not built in v1a | requirements.D18 |
 | D14 | Stage 3 compatibility rule: 7-character codes stay in the phase 1 data centres; phase 2 codes have 8 characters with scrambled data-centre id and block counter; aliases through a replicated alias index; generator skips known aliases and alias creation refuses valid-decoding 8-character values | requirements.D4 |
+
+## 20. v1b Client portal and guest sandbox (TRIM-21 to TRIM-25)
+
+Inputs: `docs/change-impact.md` (decisions impact-analysis.D1 to D7) and the 21 `@adminui` scenarios in
+`src/test/resources/features/v1b-client-portal/`. The v1a API keeps its behaviour for every normal client key; the
+27 `@greenfield` scenarios run in the same acceptance gate.
+
+The portal lives in the same application and Docker image. It follows the code as built in v1a (services call the
+repository classes directly; review finding M1 about ports is not part of this change).
+
+### 20.1 Packages and classes (new or changed)
+
+```text
+com.example.urlshortener
+  security                     NEW: Spring Security wiring
+    SecurityConfig             three SecurityFilterChain beans (20.3), BCryptPasswordEncoder, AuthenticationManager
+    AccountUserDetailsService  loads ADMIN / CLIENT rows by lower-case email (never GUEST, never disabled)
+    LoginAttemptListener       success and failure events: failed_logins, locked_until, portal_logins_total
+    MustChangePasswordFilter   sends a signed-in user with must_change_password to /admin/password
+    GuestSessionFilter         ends a GUEST session at the guest key's ends_at (absolute 2 hours)
+    PortalUser                 record principal: clientId, email, role, mustChangePassword
+  portal                       NEW: web layer of the portal (Thymeleaf controllers, form records)
+    LoginController            GET /admin/login (button "Try as guest" only when guests are enabled)
+    PasswordController         GET/POST /admin/password
+    ClientAdminController      GET/POST /admin/clients, POST /admin/clients/{id}/disable   (ADMIN)
+    KeyController              GET/POST /admin/keys, POST /admin/keys/{id}/renew, /revoke   (CLIENT, ADMIN)
+    GuestController            POST /admin/guest, GET /admin/guest                          (sandbox only)
+    forms/                     CreateClientForm, NewPasswordForm, NewKeyForm (records with Bean Validation)
+  domain                       NEW services
+    AccountService             create client (temporary password, mail), disable, change password, ensure admin
+    KeyService                 generate, renew (old ends_at = now + overlap), revoke, list for one client
+    GuestService               create guest (client + key), active guest count, expire guests (job)
+    ApiKeyFactory              SecureRandom: prefix + 32 letters and digits; returns plain key once + hash + last4
+    PasswordPolicy             at least 12 characters, not the temporary password, both fields equal
+  persistence                  NEW / CHANGED
+    AccountRepository          NEW: clients rows with account columns (JdbcClient, like v1a)
+    ApiKeyRepository           CHANGED: findActiveKey(hash) -> KeyOwner(keyId, clientId, role); create, renew,
+                               revoke (all with client_id in the WHERE clause), touchLastUsed (throttled)
+    GuestLimiter               NEW: Redis counters for the guest rate limit and the sign-up limit (Lua INCR+EXPIRE)
+  api
+    ApiKeyFilter               CHANGED: uses findActiveKey; for role GUEST checks GuestLimiter (429 / 503);
+                               calls touchLastUsed
+  config
+    AppProperties              CHANGED: admin, accounts, keys, guest settings (20.8)
+    BootstrapInitializer       CHANGED: also AccountService.ensureAdmin()
+    ScheduledJobs              CHANGED: guest expiry job every 5 minutes; scheduler pool size 2
+    SandboxDocsEnvironmentPostProcessor  NEW: turns springdoc on only when app.environment=sandbox
+src/main/resources
+  templates/admin/             layout.html, login.html, password.html, clients.html, keys.html, key-shown.html,
+                               guest.html
+  static/css/portal.css        one CSS file: white background, green primary buttons, GitHub-like
+  static/js/key.js             Copy (Clipboard API) and Download (Blob, trimme-<name>.env), no framework
+  db/migration/V2__client_portal.sql
+```
+
+Colour key for the diagrams: blue = web/API layer, purple = domain services, green = database/cache/persistence,
+grey = browser, clients and external systems.
+
+```mermaid
+flowchart LR
+  browser([Browser]):::ext
+  apiclient([API client / Swagger UI]):::ext
+  subgraph security [security]
+    chains[SecurityConfig<br/>3 filter chains]:::api
+    uds[AccountUserDetailsService]:::api
+    attempts[LoginAttemptListener]:::api
+    mcp[MustChangePasswordFilter]:::api
+    gsf[GuestSessionFilter]:::api
+  end
+  subgraph portal [portal]
+    login[LoginController]:::api
+    pwd[PasswordController]:::api
+    clients[ClientAdminController]:::api
+    keys[KeyController]:::api
+    guest[GuestController]:::api
+  end
+  subgraph api [api]
+    filter[ApiKeyFilter]:::api
+    links[LinkController / RedirectController]:::api
+  end
+  subgraph domain [domain]
+    acc[AccountService]:::domain
+    ks[KeyService]:::domain
+    gs[GuestService]:::domain
+    factory[ApiKeyFactory]:::domain
+    linksvc[LinkService]:::domain
+  end
+  subgraph persistence [persistence]
+    accrepo[AccountRepository]:::store
+    keyrepo[ApiKeyRepository]:::store
+    limiter[GuestLimiter]:::store
+    linkrepo[LinkRepository / LinkCache]:::store
+  end
+  pg[(PostgreSQL)]:::store
+  redis[(Redis)]:::store
+  mail([Mail server / Mailpit]):::ext
+
+  browser --> chains --> login & pwd & clients & keys & guest
+  chains --> uds --> accrepo
+  chains --> attempts --> accrepo
+  pwd & clients --> acc --> accrepo
+  acc --> mail
+  keys --> ks --> factory
+  ks --> keyrepo
+  guest --> gs --> factory
+  gs --> accrepo & keyrepo & limiter
+  gs --> linkrepo
+  apiclient --> filter --> keyrepo
+  filter --> limiter
+  filter --> links --> linksvc --> linkrepo
+  accrepo & keyrepo & linkrepo --> pg
+  limiter & linkrepo --> redis
+
+  classDef api fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
+  classDef domain fill:#ede9fe,stroke:#6d28d9,color:#4c1d95
+  classDef store fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef ext fill:#f1f5f9,stroke:#475569,color:#1e293b
+```
+
+```mermaid
+classDiagram
+  class PortalUser {
+    <<record>>
+    UUID clientId
+    String email
+    Role role
+    boolean mustChangePassword
+  }
+  class Role {
+    <<enumeration>>
+    ADMIN
+    CLIENT
+    GUEST
+  }
+  class KeyOwner {
+    <<record>>
+    UUID keyId
+    UUID clientId
+    Role role
+  }
+  class NewKey {
+    <<record>>
+    UUID keyId
+    String name
+    String plainKey
+    String last4
+  }
+  class KeyView {
+    <<record>>
+    UUID keyId
+    String name
+    String display
+    Instant createdAt
+    Instant lastUsedAt
+    String status
+  }
+  class AccountService {
+    +createClient(name, email) MailOutcome
+    +disable(clientId)
+    +changePassword(clientId, newPassword)
+    +ensureAdmin()
+  }
+  class KeyService {
+    +generate(clientId, name) NewKey
+    +renew(clientId, keyId) NewKey
+    +revoke(clientId, keyId)
+    +list(clientId) List~KeyView~
+  }
+  class GuestService {
+    +createGuest(ipHash) NewKey
+    +activeGuests() long
+    +expireEndedGuests() int
+  }
+  class ApiKeyFactory {
+    +create(prefix) NewKey
+  }
+  class PasswordPolicy {
+    +check(newPassword, confirm) List~String~
+  }
+  class ApiKeyRepository {
+    +findActiveKey(hash) Optional~KeyOwner~
+    +touchLastUsed(keyId)
+    +insert(clientId, name, hash, last4, env, endsAt)
+    +endAt(clientId, keyId, instant) boolean
+    +revoke(clientId, keyId) boolean
+  }
+  class GuestLimiter {
+    +allowCall(keyId) Decision
+    +allowSignup(ipHash) boolean
+  }
+  PortalUser --> Role
+  KeyOwner --> Role
+  KeyService --> ApiKeyFactory
+  KeyService --> ApiKeyRepository
+  GuestService --> ApiKeyFactory
+  GuestService --> GuestLimiter
+  AccountService --> PasswordPolicy
+  KeyService ..> NewKey
+  KeyService ..> KeyView
+```
+
+### 20.2 Data model: `V2__client_portal.sql`
+
+```sql
+ALTER TABLE clients
+    ADD COLUMN email                varchar(254) NULL,
+    ADD COLUMN password_hash        varchar(100) NULL,
+    ADD COLUMN role                 varchar(8)   NOT NULL DEFAULT 'CLIENT'
+        CHECK (role IN ('ADMIN', 'CLIENT', 'GUEST')),
+    ADD COLUMN must_change_password boolean      NOT NULL DEFAULT false,
+    ADD COLUMN failed_logins        integer      NOT NULL DEFAULT 0,
+    ADD COLUMN locked_until         timestamptz  NULL,
+    ADD COLUMN disabled_at          timestamptz  NULL;
+CREATE UNIQUE INDEX clients_email_uq ON clients (email) WHERE email IS NOT NULL;
+CREATE INDEX clients_guest_idx ON clients (role) WHERE role = 'GUEST' AND disabled_at IS NULL;
+
+ALTER TABLE api_keys
+    ADD COLUMN name         varchar(64) NULL,
+    ADD COLUMN last4        char(4)     NULL,
+    ADD COLUMN last_used_at timestamptz NULL,
+    ADD COLUMN ends_at      timestamptz NULL;
+CREATE UNIQUE INDEX api_keys_client_name_uq ON api_keys (client_id, name)
+    WHERE revoked_at IS NULL AND name IS NOT NULL;
+```
+
+- Emails are stored lower-case (the service lower-cases them), so the plain unique index is case-insensitive in
+  practice.
+- The client `name` stays unique (v1a). Portal names are free text; the service appends a short suffix if a name is
+  already taken. Guest names are `guest-` plus 10 random letters and digits.
+- The key lookup (20.4) joins `api_keys` to `clients` on the primary key; `key_hash` is already unique-indexed.
+- Renewing keeps the name: the old row gets `ends_at` and keeps its name until it ends, so the partial unique index
+  includes only rows that are not revoked. Renew therefore revokes nothing; the **new** row gets the name and the
+  old row is renamed to `<name> (old)` in the same transaction.
+
+### 20.3 Security filter chains
+
+| Order | `securityMatcher` | Session | CSRF | Rules |
+|---|---|---|---|---|
+| 1 | `/api/**` | `STATELESS` | off | `permitAll`; `ApiKeyFilter` (servlet filter, as in v1a) keeps authenticating and answering 401/429/503. No `httpBasic`, no form login |
+| 2 | `/admin/**` | `IF_REQUIRED`, `changeSessionId` on sign-in | on (cookie-less session token, hidden `_csrf` field) | `/admin/login`, `POST /admin/guest`, `/admin/guest` (when enabled) open; `/admin/clients/**` needs `ADMIN`; `/admin/keys/**` needs `ADMIN` or `CLIENT`; `GUEST` may open only `/admin/guest` and logout; anything else under `/admin/**` authenticated |
+| 3 | any other request | `STATELESS` | off | `permitAll` (`/{code}`, `/actuator/**`, `/error`, `/swagger-ui/**`, `/v3/api-docs/**`, `/css/**`, `/js/**`) |
+
+- Form login: `loginPage("/admin/login")`, `loginProcessingUrl("/admin/login")`, parameters `username` and
+  `password`, `defaultSuccessUrl("/admin/keys")`, `failureUrl("/admin/login?error")` for **every** failure type
+  (bad credentials, unknown user, locked, disabled), so the page and message are always the same.
+- Logout: `POST /admin/logout` (CSRF protected), invalidates the session, redirects to `/admin/login?logout`.
+- Access denied: status 403 with a small Thymeleaf page; unauthenticated `/admin/**` redirects to `/admin/login`.
+- Cookie: `server.servlet.session.cookie.http-only=true`, `same-site=lax`, `secure=true`, `name=TRIMME_SESSION`;
+  `server.servlet.session.timeout=30m`. Caddy terminates TLS; the Secure flag is honoured by browsers on HTTPS.
+- Default security headers stay on for all chains (accepted in change-impact section 4).
+- No `UserDetailsService` is used by chains 1 and 3; Spring Boot's generated default user is disabled because a
+  `UserDetailsService` bean exists.
+- `MustChangePasswordFilter` (chain 2, after authentication): if the principal has `mustChangePassword`, every
+  request except `/admin/password`, `/admin/logout`, `/css/**` and `/js/**` redirects (302) to `/admin/password`.
+  After a successful change, the controller replaces the principal in the security context with
+  `mustChangePassword = false`.
+- `GuestSessionFilter` (chain 2): for a `GUEST` principal, if the guest's key `ends_at` has passed, it invalidates
+  the session and redirects to `/admin/login?expired`.
+
+### 20.4 API-key check and guest limits (changed `ApiKeyFilter`)
+
+```sql
+SELECT k.id, k.client_id, c.role
+FROM api_keys k JOIN clients c ON c.id = k.client_id
+WHERE k.key_hash = :hash AND k.revoked_at IS NULL
+  AND (k.ends_at IS NULL OR k.ends_at > now()) AND c.disabled_at IS NULL
+```
+
+Order inside the filter for `/api/**`: header and prefix check (v1a, no DB) -> `findActiveKey` -> 401 if empty ->
+if role is `GUEST`: `GuestLimiter.allowCall(keyId)` -> 429 or 503 -> body size check (v1a) ->
+`touchLastUsed(keyId)` -> controller. For the link cap, `LinkService.create` receives the client role: for `GUEST`
+it counts the client's links that are not deleted (`SELECT count(*) ... WHERE client_id = :c AND deleted_at IS
+NULL`, indexed) and refuses the 21st with 429. The count can be passed by one or two links under concurrent
+creates; this is accepted for a sandbox guest.
+
+`GuestLimiter.allowCall`: one Lua script, `INCR rl:{keyId}:{epochSecond}`; if the result is 1, `EXPIRE 2`; allowed
+when the result is at most `app.guest.rate-per-second`. Any Redis error makes `allowCall` return `UNAVAILABLE`, and
+the filter answers 503 (fail closed for guests). Normal keys never call the limiter, so a Redis outage changes
+nothing for them.
+
+`touchLastUsed`: `UPDATE api_keys SET last_used_at = now() WHERE id = :id AND (last_used_at IS NULL OR
+last_used_at < now() - interval '1 minute')`. A failure is logged and ignored (it never fails the API call).
+
+New problem type: `urn:trimme:problem:rate-limited`, status 429, title "Too many requests", header
+`Retry-After: 1`; detail "Guest keys allow 1 request per second." or "Guest keys allow at most 20 links."
+
+### 20.5 Pages and the HTML hooks
+
+| Page | Template | Hooks the acceptance tests use |
+|---|---|---|
+| `/admin/login` | `login.html` | form `POST /admin/login` with `username`, `password`, `_csrf`; error text from `?error`; guest form `POST /admin/guest` (sandbox only) |
+| `/admin/password` | `password.html` | `newPassword`, `confirmPassword`, `_csrf`; errors re-render the page (200) and keep the user on `/admin/password` |
+| `/admin/clients` | `clients.html` | create form (`name`, `email`); `<tr data-email="...">` rows with a form `action=".../clients/{id}/disable"`; active guest count |
+| `/admin/keys` | `keys.html` | generate form (`name`); `<tr data-key-name="..." data-status="active|revoked|expired">` with forms `.../keys/{id}/renew` and `.../keys/{id}/revoke`; link `href="/swagger-ui.html"` |
+| after generate / renew / guest | `key-shown.html`, `guest.html` | the full key once, `id="copy-key"`, `id="download-key"`, the file name `trimme-<name>.env`, `href="/swagger-ui.html"` |
+
+- Generate and renew answer the POST with the page directly (status 200, no redirect), so the plain key is never
+  put in a URL, a flash attribute or the session. The response has `Cache-Control: no-store`.
+- `key.js` reads the key from the page, copies it with `navigator.clipboard.writeText`, and builds the download
+  with a `Blob` (`TRIMME_API_KEY=<key>`); no server endpoint returns the key again.
+- A key that belongs to another client (renew or revoke) gives 404 (`ResponseStatusException`), because every
+  repository call has `client_id` in its `WHERE` clause.
+- The layout shows the signed-in email, a sign-out button (POST form) and, in the sandbox, a "Sandbox" badge.
+
+### 20.6 Page flows
+
+```mermaid
+sequenceDiagram
+  autonumber
+  box rgba(241,245,249,0.6) Outside
+    participant B as Browser
+  end
+  box rgba(219,234,254,0.6) security and portal
+    participant SC as SecurityConfig chain 2
+    participant L as LoginAttemptListener
+    participant M as MustChangePasswordFilter
+    participant P as PasswordController
+  end
+  box rgba(220,252,231,0.6) persistence
+    participant A as AccountRepository
+  end
+  B->>SC: POST /admin/login (username, password, _csrf)
+  SC->>A: load account by email
+  alt unknown, wrong password, locked or disabled
+    rect rgba(239,68,68,0.12)
+      SC->>L: failure event
+      L->>A: failed_logins + 1, lock 15 min at the 5th
+      SC-->>B: 302 /admin/login?error (one general message)
+    end
+  else password correct
+    SC->>L: success event
+    L->>A: failed_logins = 0, locked_until = null
+    SC-->>B: 302 /admin/keys (new session id, cookie HttpOnly, SameSite=Lax)
+    B->>M: GET /admin/keys
+    alt must_change_password
+      M-->>B: 302 /admin/password
+      B->>P: POST /admin/password (newPassword, confirmPassword)
+      alt too short, temporary password or not equal
+        rect rgba(239,68,68,0.12)
+          P-->>B: 200 password page with the reason
+        end
+      else valid
+        P->>A: store BCrypt hash, must_change_password = false
+        P-->>B: 302 /admin/keys
+      end
+    else password already changed
+      M-->>B: keys page
+    end
+  end
+```
+
+```mermaid
+sequenceDiagram
+  autonumber
+  box rgba(241,245,249,0.6) Outside
+    participant B as Browser
+    participant C as API client
+  end
+  box rgba(219,234,254,0.6) portal and api
+    participant K as KeyController
+    participant F as ApiKeyFilter
+  end
+  box rgba(237,233,254,0.6) domain
+    participant S as KeyService
+  end
+  box rgba(220,252,231,0.6) persistence
+    participant R as ApiKeyRepository
+  end
+  B->>K: POST /admin/keys (name, _csrf)
+  K->>S: generate(clientId, name)
+  S->>R: insert(hash, last4, name, environment)
+  K-->>B: 200 key page: full key once, Copy, Download, no-store
+  C->>F: POST /api/v1/urls (Bearer key)
+  F->>R: findActiveKey(hash)
+  F-->>C: 201 (v1a flow)
+  B->>K: POST /admin/keys/{id}/renew
+  K->>S: renew(clientId, keyId)
+  alt key not owned by this client
+    rect rgba(239,68,68,0.12)
+      K-->>B: 404
+    end
+  else owned
+    S->>R: old key ends_at = now + 7 days, new key inserted
+    K-->>B: 200 key page with the new key
+  end
+  B->>K: POST /admin/keys/{id}/revoke
+  K->>S: revoke(clientId, keyId)
+  S->>R: revoked_at = now (client_id in WHERE)
+  C->>F: POST /api/v1/urls (revoked key)
+  rect rgba(239,68,68,0.12)
+    F-->>C: 401 problem (same as every key failure)
+  end
+```
+
+```mermaid
+sequenceDiagram
+  autonumber
+  box rgba(241,245,249,0.6) Outside
+    participant B as Browser
+    participant C as API client
+  end
+  box rgba(219,234,254,0.6) portal and api
+    participant G as GuestController
+    participant F as ApiKeyFilter
+  end
+  box rgba(237,233,254,0.6) domain
+    participant GS as GuestService
+  end
+  box rgba(220,252,231,0.6) persistence
+    participant GL as GuestLimiter (Redis)
+    participant R as Repositories (PostgreSQL)
+  end
+  B->>G: POST /admin/guest (_csrf), sandbox only
+  G->>GL: allowSignup(HMAC of client IP)
+  alt more than 10 sign-ups this hour
+    rect rgba(239,68,68,0.12)
+      G-->>B: 429 guest page "try again later"
+    end
+  else allowed
+    G->>GS: createGuest()
+    GS->>R: GUEST client + key with ends_at = now + 2 h
+    G-->>B: 200 guest page: key once, Copy, Download, Swagger link (GUEST session)
+  end
+  C->>F: POST /api/v1/urls (guest key)
+  F->>R: findActiveKey (role GUEST)
+  F->>GL: allowCall(keyId)
+  alt second call in the same second
+    rect rgba(239,68,68,0.12)
+      F-->>C: 429 rate-limited, Retry-After: 1
+    end
+  else Redis unavailable
+    rect rgba(239,68,68,0.12)
+      F-->>C: 503 (fail closed, guests only)
+    end
+  else allowed
+    F-->>C: 201, or 429 at the 21st link
+  end
+  Note over GS,R: every 5 minutes: ended guests get their links soft-deleted (cache gone marker), key revoked, client disabled
+```
+
+### 20.7 Accounts, mail and the admin
+
+- `AccountService.ensureAdmin()` at start-up: if no row has `app.admin.email`, insert `role = ADMIN`, BCrypt hash
+  of `app.admin.initial-password`, `must_change_password = true`. Both settings are required when the portal is on;
+  the application refuses to start without them (the values are never logged).
+- `createClient(name, email)`: inserts `role = CLIENT`, hash of `app.accounts.temp-password` (default `admin123`),
+  `must_change_password = true`, then sends a plain-text mail with the sign-in URL and the temporary password through
+  `JavaMailSender`. A `MailException` is logged (without the password) and the page shows "Account created; the
+  email could not be sent". The account is kept.
+- `disable(clientId)`: sets `disabled_at`; its keys fail at once (20.4) and its users cannot sign in
+  (`AccountUserDetailsService` returns a disabled user, which fails with the same general error).
+- BCrypt strength 10 (about 70 ms per check). Lockout: `failed_logins` reaches 5 -> `locked_until = now + 15 min`;
+  the counter resets on success or after the lock ends.
+
+### 20.8 Configuration
+
+| Property | Default | Notes |
+|---|---|---|
+| `app.admin.email`, `app.admin.initial-password` | none (required) | environment variables in Docker; test values from `PortalSteps` |
+| `app.accounts.temp-password` | `admin123` | requirement |
+| `app.keys.renew-overlap` | `P7D` | old key keeps working this long after renew |
+| `app.guest.enabled` | `true` in sandbox, forced `false` in prod | |
+| `app.guest.ttl` | `PT2H` | absolute life of guest key and session |
+| `app.guest.rate-per-second` | `1` | per guest key |
+| `app.guest.max-links` | `20` | per guest |
+| `app.guest.signups-per-hour` | `10` | per client IP (hashed) |
+| `app.guest.ip-hash-key` | random per start when empty | HMAC key for the IP hash; a random key only resets the counters on restart |
+| `spring.mail.host`, `spring.mail.port` | none | Mailpit locally (`docker-compose.yml`) |
+| `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | set by `SandboxDocsEnvironmentPostProcessor` | true only in sandbox, unless set explicitly |
+
+`springdoc.swagger-ui.path=/swagger-ui.html`; an `OpenAPI` bean adds the `bearerAuth` HTTP Bearer scheme and applies
+it to `/api/**` operations.
+
+### 20.9 Technology choices (v1b)
+
+| Need | Choice | Alternatives considered | Why |
+|---|---|---|---|
+| Sign-in, sessions, CSRF | Spring Security 7 (Boot starter) | Hand-written filter (as v1a's API key) | Form login, session fixation protection, CSRF and password encoding are security-critical and well tested in Spring Security |
+| Pages | Thymeleaf | React/Vue SPA, JSP | Requirement: server-rendered, no JavaScript framework; Thymeleaf escapes output by default |
+| Password hashing | BCrypt (strength 10) | Argon2, PBKDF2 | Requirement; built into Spring Security, no native library |
+| Mail | Spring Mail (`JavaMailSender`) | Provider SDK | Requirement; works with Mailpit locally and any SMTP relay |
+| API docs | springdoc-openapi 3.x (Boot 4 line) | Hand-written OpenAPI file | Generated from the controllers, so it cannot drift |
+| Guest limits | Redis counters with a Lua script | Bucket4j, in-memory limiter | Redis already runs; one atomic script; holds across instances; no new dependency |
+| Sessions storage | In-memory Tomcat sessions | Spring Session with Redis | Portal traffic is tiny; with two instances Caddy uses sticky sessions (`lb_policy cookie`) for `/admin/*`. Spring Session is the next step if sticky routing is not wanted |
+
+New dependencies (Apache-2.0, versions managed by Spring Boot except springdoc): `spring-boot-starter-security`,
+`spring-boot-starter-thymeleaf`, `spring-boot-starter-mail`, `org.springdoc:springdoc-openapi-starter-webmvc-ui`
+(3.x), and for tests `spring-security-test`. They need human approval (SEC-003), as does `V2__client_portal.sql`.
+
+### 20.10 Capacity (portal and guests)
+
+- Portal: a few hundred client teams in year 1, a few page views per team per day: far below 1 request per second.
+  BCrypt costs about 70 ms of one CPU per sign-in.
+- Guests: at most 10 new guests per hour per IP; each guest can make at most 1 API request per second and 20 links,
+  and lives 2 hours. Even 1,000 active guests add at most 1,000 requests per second of cheap 429/201 work and 20,000
+  short-lived links, which the year-1 sizing (section 14) absorbs. Redis holds one small counter per active guest per
+  second (2-second expiry) and one per signing-up IP per hour.
+- Storage: one `clients` row and one `api_keys` row per guest (about 300 bytes); guests are disabled, not deleted,
+  so codes stay reserved. At 1,000 guests a day this is about 100 MB per year.
+
+### 20.11 Tests and acceptance mapping
+
+| Criterion | Component | Test |
+|---|---|---|
+| TRIM-21 create client, list, first sign-in to change password | `ClientAdminController`, `AccountService`, `MustChangePasswordFilter` | `TRIM-21-accounts` 1; `AccountServiceTest` |
+| TRIM-21 client gets 403 on admin pages | `SecurityConfig` chain 2 | `TRIM-21-accounts` 2; `SecurityConfigTest` (`@WebMvcTest` + `spring-security-test`) |
+| TRIM-21 disabled client's key gets 401 | `ApiKeyRepository.findActiveKey` | `TRIM-21-accounts` 3; `ApiKeyRepositoryIT` |
+| TRIM-22 sign-in, change password, weak passwords, lockout, logout, CSRF, cookie | `SecurityConfig`, `LoginAttemptListener`, `PasswordPolicy`, `PasswordController` | `TRIM-22-sign-in` 1 to 9; `PasswordPolicyTest`, `LoginAttemptListenerTest` (fixed clock for the 15-minute unlock) |
+| TRIM-23 generate once, copy/download, works on API, own keys only | `KeyController`, `KeyService`, `ApiKeyFactory`, `key.js` | `TRIM-23-generate-key` 1 and 2; `ApiKeyFactoryTest` (format, randomness, hash) |
+| TRIM-24 renew overlap, revoke, other client's key 404 | `KeyService`, `ApiKeyRepository` | `TRIM-24-renew-revoke` 1 to 3; `KeyServiceTest` (fixed clock: old key ends after 7 days) |
+| TRIM-25 sandbox API docs and Swagger, link from keys page | springdoc, `SandboxDocsEnvironmentPostProcessor` | `TRIM-25-sandbox` 1 to 3; `SandboxDocsIT` with `app.environment=prod` gives 404 |
+| v1a unchanged | chain 1, `ApiKeyFilter` | 27 `@greenfield` scenarios; `ApiKeyFilterTest`: normal keys never call `GuestLimiter` |
+| Guest key and session end after 2 h | `GuestService`, `ApiKeyRepository`, `GuestSessionFilter` | `GuestServiceTest`, `GuestSessionFilterTest` (fixed clock) |
+| Guest 1 request per second, 503 when Redis is down | `GuestLimiter`, `ApiKeyFilter` | `GuestLimiterIT` (Testcontainers Redis), `ApiKeyFilterTest` |
+| Guest 20-link cap, sign-up limit, expiry job | `LinkService`, `GuestController`, `GuestService` | `GuestApiIT` |
+| Guest off in prod | `GuestController`, `LoginController` | `GuestDisabledIT` (`app.environment=prod`) |
+
+The test configuration (`src/test/resources/application.properties`) adds `app.admin.email` and
+`app.admin.initial-password` with the values from `PortalSteps` (placeholders on the SEC-001 allow-list). No mail
+server runs in tests; the mail failure path is exercised by the acceptance scenarios.
+
+### 20.12 Decisions (v1b)
+
+| Id | Decision | Based on |
+|---|---|---|
+| D15 | Portal in the same application: new `security` and `portal` packages, services in `domain`, JdbcClient repositories in `persistence`, following the v1a code as built | impact-analysis.D3 |
+| D16 | Three `SecurityFilterChain`s: `/api/**` stateless permitAll with the existing `ApiKeyFilter`; `/admin/**` session, form login, CSRF, roles; everything else permitAll and stateless | impact-analysis.D3 |
+| D17 | One migration `V2__client_portal.sql`: account columns, role ADMIN/CLIENT/GUEST, `disabled_at` on `clients`; name, last4, last_used_at, ends_at on `api_keys`; partial unique indexes | impact-analysis.D1 |
+| D18 | Key check joins `clients`: not revoked, not past `ends_at`, client not disabled; same 401 for every failure; `last_used_at` throttled to once a minute | impact-analysis.D2, D5 |
+| D19 | Keys: prefix + 32 SecureRandom letters and digits; only SHA-256 hash and last 4 stored; the plain key is rendered once in the POST response with `no-store`, never redirected or stored in the session | impact-analysis.D4 |
+| D20 | All sign-in failures go to `/admin/login?error`; lockout after 5 failures for 15 minutes via authentication events; BCrypt strength 10; must-change-password enforced by a filter | impact-analysis.D6, requirement |
+| D21 | Another client's key gives 404 (client id in every WHERE clause); a mail failure keeps the account and shows a notice | impact-analysis.D6 |
+| D22 | Guests: sandbox only; GUEST client and key with absolute 2-hour `ends_at`; GUEST session limited to its page and ended by `GuestSessionFilter` | impact-analysis.D7 |
+| D23 | Guest limits in Redis with one Lua script: 1 request per second per guest key (429, `Retry-After: 1`, 503 when Redis fails), 20-link cap, 10 sign-ups per hour per HMAC-hashed IP; normal keys never touch the limiter | impact-analysis.D7 |
+| D24 | Guest expiry job every 5 minutes soft-deletes guest links (with the v1a gone marker), revokes the key and disables the client; rows are kept so codes stay reserved; scheduler pool 2 | impact-analysis.D7 |
+| D25 | Swagger (springdoc 3.x) only in sandbox, switched by an `EnvironmentPostProcessor`; Bearer security scheme on `/api/**` | requirement |
+| D26 | In-memory sessions with sticky routing for `/admin/*` at two instances; Spring Session with Redis is the documented next step | impact-analysis.D3 |
