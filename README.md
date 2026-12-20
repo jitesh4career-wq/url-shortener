@@ -372,15 +372,20 @@ Actuator exposes `health`, `info` and `prometheus` without a key. The Redis heal
 
 ### Open review findings (from the v1a review)
 
-The orchestrator's reviewer accepted the behaviour (all 27 acceptance scenarios and 7 integration tests pass) but
-asked for more work before production. The full list is in [`docs/review.md`](docs/review.md); the main items:
+The full v1a list is in [`docs/review.md`](docs/review.md). Status after v1.1:
 
-- **B1:** many tests from [`docs/test-plan.md`](docs/test-plan.md) are not written yet: Redis and PostgreSQL outage
-  tests, exactly-once flush tests, parallel alias creation, and unit tests for the services.
+Done in v1.1:
+
+- **B1 (partly):** added the Redis-outage integration test (create, redirect, details and click counting with Redis
+  unreachable), the parallel-alias test (exactly one `201`, the rest `409`), the exactly-once click flush test, and
+  unit tests for `LinkService`.
+- **M2:** Lettuce now rejects commands while Redis is disconnected, so a click is never replayed and counted twice.
+- **M3:** the Hikari connection timeout is 2 s (a lost database answers `503` quickly); the scheduler pool is 2.
+
+Still open:
+
+- **B1 (rest):** PostgreSQL-outage tests.
 - **M1:** the domain uses the persistence classes directly instead of ports (design D1).
-- **M2:** Lettuce is not set to reject commands while Redis is disconnected, so a click can be counted twice
-  during Redis trouble.
-- **M3:** the Hikari connection timeout is not configured (the scheduler pool is now 2).
 - **M4:** errors raised outside Spring MVC are not returned as `application/problem+json`.
 - **M5:** the 8 KiB body limit does not cover chunked request bodies (see above).
 
