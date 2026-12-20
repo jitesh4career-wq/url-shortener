@@ -26,3 +26,6 @@ application-local.yml
 # Maven Wrapper downloads (the wrapper scripts and properties are committed)
 .mvn/wrapper/maven-wrapper.jar
 
+
+# Local data of the Docker stack (database, cache, metrics, certificates, emails)
+data/

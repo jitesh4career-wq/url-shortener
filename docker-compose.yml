@@ -1,0 +1,118 @@
+# The whole local stack in Docker:   docker compose up -d --build
+#   https://trimme.test         TrimMe (sandbox configuration), through Caddy; portal /admin, Swagger /swagger-ui.html
+#   http://trimme.test:8025     Mailpit (catches the app's emails)
+#   http://trimme.test:9090     Prometheus        http://trimme.test:3000   Grafana
+#   trimme.test:5432 PostgreSQL                   trimme.test:6379          Redis
+# One-time setup (see README): "127.0.0.1 trimme.test" in /etc/hosts, and trust Caddy's local certificate.
+# Secrets come from .env (not committed); copy .env.example to .env first.
+# Data lives in ./data/<service> on your disk (git-ignored): it survives `docker compose down` and restarts.
+services:
+  # HTTPS for trimme.test with a local certificate; redirects HTTP to HTTPS. Config: caddy/Caddyfile
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy/data:/data
+      - ./data/caddy/config:/config
+    depends_on:
+      - app
+
+  app:
+    build: .
+    image: url-shortener:local
+    # No host port: reached only through Caddy; Prometheus scrapes app:8080 inside the Docker network.
+    environment:
+      APP_ENVIRONMENT: sandbox          # production runs the same image with APP_ENVIRONMENT=prod
+      APP_BASE_URL: https://trimme.test
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:?Set APP_ADMIN_EMAIL in .env (see .env.example)}
+      APP_ADMIN_INITIAL_PASSWORD: ${APP_ADMIN_INITIAL_PASSWORD:?Set APP_ADMIN_INITIAL_PASSWORD in .env (see .env.example)}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-urlshortener}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-urlshortener}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: "1025"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  postgres:
+    image: postgres:17
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-urlshortener}
+      POSTGRES_USER: ${POSTGRES_USER:-urlshortener}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Cache and pending click counts. The append-only file keeps pending counts across restarts.
+  # volatile-lru: when memory is full, only cached links (they have a TTL) are dropped, never pending counts.
+  # Redis 8 is licensed AGPLv3 / RSALv2 / SSPLv1; running it unmodified is fine. Valkey (BSD) is a drop-in
+  # alternative: image valkey/valkey:8.
+  redis:
+    image: redis:8
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Local email inbox (MIT): the app sends to mailpit:1025; read the emails at http://trimme.test:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - ./data/mailpit:/data
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./data/prometheus:/prometheus
+    depends_on:
+      - app
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    ports:
+      - "3000:3000"
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      DASHBOARDS_DIR: /etc/grafana/dashboards
+      # Local use only: viewers need no login; admin login is admin/admin, changed on first sign-in.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - ./data/grafana:/var/lib/grafana
+    depends_on:
+      - prometheus

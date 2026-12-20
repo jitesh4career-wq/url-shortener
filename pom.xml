@@ -27,10 +27,11 @@
         <checkstyle.version>14.5.0</checkstyle.version>
         <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
         <spotbugs.version>4.10.5</spotbugs.version>
+        <cucumber.version>8.1.0</cucumber.version>
 
-        <!-- Acceptance suites are human-owned (CC-004) and excluded from the normal build. -->
+        <!-- Acceptance scenarios (Cucumber, human-owned, CC-004) are excluded from the normal build by tag. -->
         <test.groups></test.groups>
-        <test.excludedGroups>greenfield,brownfield</test.excludedGroups>
+        <test.excludedGroups>greenfield,brownfield,adminui</test.excludedGroups>
     </properties>
 
     <dependencies>
@@ -46,10 +47,40 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <!-- Prometheus format for /actuator/prometheus (Apache-2.0); scraped by Prometheus, shown in Grafana -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+            <scope>runtime</scope>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Acceptance tests: Cucumber (MIT) feature files run on the JUnit Platform; reports in target/cucumber-reports -->
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>cucumber-java</artifactId>
+            <version>${cucumber.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>cucumber-spring</artifactId>
+            <version>${cucumber.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>cucumber-junit-platform-engine</artifactId>
+            <version>${cucumber.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-suite</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -67,6 +98,19 @@
                     <groups>${test.groups}</groups>
                     <excludedGroups>${test.excludedGroups}</excludedGroups>
                 </configuration>
+            </plugin>
+            <!-- Integration tests (*IT.java, real PostgreSQL / Redis via Testcontainers) run after the unit tests -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>
@@ -150,6 +194,7 @@
                 <acceptance.groups>greenfield</acceptance.groups>
                 <test.groups>${acceptance.groups}</test.groups>
                 <test.excludedGroups>none</test.excludedGroups>
+                <skipITs>true</skipITs>
             </properties>
         </profile>
     </profiles>

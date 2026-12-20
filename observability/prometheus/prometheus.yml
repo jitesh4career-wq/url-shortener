@@ -1,0 +1,10 @@
+# Prometheus in Docker Compose: the app is the `app` service on the same Docker network.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: url-shortener
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["app:8080"]

@@ -1,0 +1,19 @@
+# HTTPS reverse proxy for the local stack. Caddy's own local CA issues the certificate for trimme.test
+# (trust it once, see README). HTTP on port 80 is redirected to HTTPS automatically.
+{
+	local_certs
+}
+
+trimme.test {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Only the health endpoint of Actuator is public; metrics stay inside the Docker network.
+	@internal {
+		path /actuator/*
+		not path /actuator/health /actuator/health/*
+	}
+	respond @internal 404
+
+	reverse_proxy app:8080
+}
