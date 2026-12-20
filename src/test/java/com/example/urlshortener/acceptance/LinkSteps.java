@@ -26,6 +26,7 @@ public class LinkSteps {
     private AcceptanceClient client;
     private HttpResponse<String> response;
     private final List<String> codes = new ArrayList<>();
+    private final List<String> shortUrls = new ArrayList<>();
 
     @Before
     public void newClient() {
@@ -81,6 +82,12 @@ public class LinkSteps {
     public void hasShortened(String url) throws IOException, InterruptedException {
         shorten(url);
         assertThat(response.statusCode()).as("create %s", url).isEqualTo(201);
+    }
+
+    @When("the client shortens that short link")
+    public void shortenTheShortLink() throws IOException, InterruptedException {
+        assertThat(shortUrls).as("a short link created earlier in this scenario").isNotEmpty();
+        remember(client.post(URLS, AcceptanceClient.shortenJson(shortUrls.get(shortUrls.size() - 1))));
     }
 
     @Given("the client has shortened {string} with alias {string}")
@@ -226,6 +233,7 @@ public class LinkSteps {
         response = r;
         if (r.statusCode() == 201) {
             codes.add(AcceptanceClient.field(r.body(), "code"));
+            shortUrls.add(AcceptanceClient.field(r.body(), "shortUrl"));
         }
     }
 

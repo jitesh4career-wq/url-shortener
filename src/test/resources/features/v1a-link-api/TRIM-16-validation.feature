@@ -21,3 +21,9 @@ Feature: Clear errors and safe links
   Scenario: A link longer than 2048 characters is refused
     When the client shortens a URL of 2100 characters
     Then the response status is 400
+
+  Scenario: A link to TrimMe itself is refused, so short links cannot loop
+    Given the client has shortened "https://example.com/landing"
+    When the client shortens that short link
+    Then the response status is 400
+    And the response is a problem detail
