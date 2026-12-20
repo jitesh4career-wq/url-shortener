@@ -355,13 +355,12 @@ Actuator exposes `health`, `info` and `prometheus` without a key. The Redis heal
 - **Redis down.** Redirects, creates and details keep working from PostgreSQL, clicks are added directly to PostgreSQL, and the metric `urls_cache_requests_total{result="error"}` rises. Delete answers `503` until the cache entry can be replaced. If a click cannot be recorded in Redis or PostgreSQL, the redirect returns `503` instead of serving an uncounted click.
 - **PostgreSQL down.** `/api/**` returns `503`. Redirects of cached links are still served and counted in Redis; others return `503`.
 - **Privacy.** Only counters are stored: no IP address, user agent, referrer, cookie or per-click record. Tomcat's access log is off.
-- **TLS** ends at the Caddy proxy. The application speaks plain HTTP and does not read `X-Forwarded-*` headers.
+- **TLS** ends at the Caddy proxy. The application speaks plain HTTP and takes the client IP and `https` scheme from `X-Forwarded-*` headers sent by a proxy on a private network (Tomcat's default trusted proxies); short links are still built only from `app.base-url`.
 
 ## Limitations
 
 - **No rate limiting or quotas for normal keys** (only guest keys are limited). A leaked key can create links until it is revoked in the portal.
 - **Portal sessions live in memory.** With more than one instance, `/admin` needs sticky routing; a restart signs everyone out.
-- **Guest sign-up limit per IP behind a proxy.** The application does not read `X-Forwarded-For`, so behind Caddy all guests share the proxy's address and the 10-per-hour limit applies to all of them together.
 - **No password reset by email.** An admin creates a new account; a locked account unlocks after 15 minutes.
 - **No update, expiry, listing, search or bulk create.** `PATCH` returns `405`, and `expiresInSeconds` in a request is ignored.
 - **No CORS.** The API is meant to be called by servers, not by browsers.
@@ -446,6 +445,7 @@ Prometheus, the Grafana dashboard and the alerts are described in [`observabilit
 
 - [`docs/EPIC.md`](docs/EPIC.md): the product owner's epic and stories.
 - [`docs/spec.md`](docs/spec.md): functional and non-functional requirements for v1a.
+- [`docs/review-v1b.md`](docs/review-v1b.md): code review of the v1b portal and guest access (open follow-ups M2, M3).
 - [`docs/change-impact.md`](docs/change-impact.md): impact analysis of the v1b portal and guest access.
 - [`docs/design.md`](docs/design.md): the architecture and the scaling path (§20: client portal and guest sandbox). The implementation is deliberately more compact than the design (plain `JdbcClient` and a servlet filter for API keys instead of JPA adapters and Spring Security).
 - [`docs/test-plan.md`](docs/test-plan.md): the test plan.
