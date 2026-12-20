@@ -1,12 +1,14 @@
-# TrimMe URL Shortener (v1a Link API)
+# TrimMe URL Shortener (v1b: Link API and client portal)
 
 TrimMe is a Spring Boot 4.2 / Java 21 service that creates short links, redirects customers to the original page, and counts every click.
 
 - Client tools call a small JSON API with an **API key** to create, inspect and delete links. Each client sees only its own links.
 - Customers open the short links **without a key**. Redirects are served from a Redis cache and every click is counted.
-- PostgreSQL is the source of truth (schema by Flyway). Redis holds the link cache and pending click counts.
+- Client teams manage their API keys themselves in a **web portal** at `/admin`; an admin creates the client accounts.
+- In the sandbox, anyone can **try the API as a guest** for 2 hours, and the API is described in **Swagger UI**.
+- PostgreSQL is the source of truth (schema by Flyway). Redis holds the link cache, pending click counts and the guest rate limits.
 
-This is release v1a. The client portal (v1b), changing links and expiry (v2) and bulk create (v3) are not part of it.
+This is release v1b (v1a Link API plus the client portal). Changing links and expiry (v2) and bulk create (v3) are not part of it.
 
 ## Contents
 
@@ -16,13 +18,15 @@ This is release v1a. The client portal (v1b), changing links and expiry (v2) and
 4. [Errors](#errors)
 5. [Link and alias rules](#link-and-alias-rules)
 6. [API keys](#api-keys)
-7. [Configuration](#configuration)
-8. [Behaviour worth knowing](#behaviour-worth-knowing)
-9. [Limitations](#limitations)
-10. [Build and test](#build-and-test)
-11. [Run the whole stack in Docker](#run-the-whole-stack-in-docker)
-12. [Observability](#observability)
-13. [More documentation](#more-documentation)
+7. [Client portal](#client-portal)
+8. [Guest access and Swagger sandbox](#guest-access-and-swagger-sandbox)
+9. [Configuration](#configuration)
+10. [Behaviour worth knowing](#behaviour-worth-knowing)
+11. [Limitations](#limitations)
+12. [Build and test](#build-and-test)
+13. [Run the whole stack in Docker](#run-the-whole-stack-in-docker)
+14. [Observability](#observability)
+15. [More documentation](#more-documentation)
 
 ## Run it
 
@@ -41,8 +45,13 @@ export POSTGRES_PASSWORD=dev
 export APP_ENVIRONMENT=sandbox
 export APP_SECURITY_BOOTSTRAP_CLIENT_KEY="tm_test_$(openssl rand -hex 16)"
 echo "$APP_SECURITY_BOOTSTRAP_CLIENT_KEY"      # this is your API key
+export APP_ADMIN_EMAIL=admin@trimme.test         # first portal admin
+export APP_ADMIN_INITIAL_PASSWORD="$(openssl rand -base64 12)"
+echo "$APP_ADMIN_INITIAL_PASSWORD"             # sign in with this once, then choose your own
 ./mvnw spring-boot:run
 ```
+
+Then open `http://localhost:8080/admin/login` for the portal and `http://localhost:8080/swagger-ui.html` for the API sandbox. Without a mail server, client creation still works and the page tells you the email was not sent.
 
 The service listens on `http://localhost:8080`. Flyway creates the schema at start-up, and the bootstrap client and its key are created idempotently (only the key's SHA-256 hash is stored).
 
@@ -199,8 +208,9 @@ Errors produced by the service use `urn:trimme:problem:*` types:
 | 409 | `urn:trimme:problem:alias-taken` | Alias not available |
 | 410 | `urn:trimme:problem:gone` | Deleted link |
 | 413 | `urn:trimme:problem:payload-too-large` | Body over 8 KiB |
+| 429 | `urn:trimme:problem:rate-limited` | Guest keys only: more than 1 request per second (with `Retry-After: 1`), or more than 20 links |
 | 500 | `urn:trimme:problem:internal-error` | Unexpected error (generic text; the cause is only in the server log) |
-| 503 | `urn:trimme:problem:unavailable` | Database down, no free code, click or cache purge could not be completed |
+| 503 | `urn:trimme:problem:unavailable` | Database down, no free code, click or cache purge could not be completed; for guest keys also when Redis cannot check the rate limit |
 
 Errors raised by Spring itself (malformed JSON, `405` for an unsupported method such as `PATCH`, `415`, an unknown path) are also problem+json, but carry Spring's default `type` (`about:blank`). Errors that occur before Spring MVC (for example a bad request line rejected by Tomcat) use Spring Boot's generic error body.
 
@@ -226,6 +236,14 @@ HTTP/1.1 409
 Content-Type: application/problem+json
 
 {"type":"urn:trimme:problem:alias-taken","title":"Alias not available","status":409,"detail":"The alias is not available."}
+```
+
+```http
+HTTP/1.1 429
+Retry-After: 1
+Content-Type: application/problem+json
+
+{"type":"urn:trimme:problem:rate-limited","title":"Too many requests","status":429,"detail":"Guest keys allow 1 request(s) per second."}
 ```
 
 ```http
@@ -257,12 +275,47 @@ Host names with an underscore (such as `a_b.example`) are not accepted by Java's
 
 Every `/api/**` call needs `Authorization: Bearer <key>`.
 
-- Keys start with `tm_test_` in the `sandbox` environment and `tm_live_` in `prod`. A key of the other kind is refused.
-- A missing, malformed, unknown, revoked or wrong-environment key all give the **same** `401` body and `WWW-Authenticate: Bearer`, so a caller cannot tell why.
+- Keys start with `tm_test_` in the `sandbox` environment and `tm_live_` in `prod`, followed by 32 random letters and digits. A key of the other kind is refused.
+- A missing, malformed, unknown, revoked, expired (renewed key after its overlap, ended guest key) or wrong-environment key, or a key of a disabled client, all give the **same** `401` body and `WWW-Authenticate: Bearer`, so a caller cannot tell why.
 - Only the SHA-256 hash of a key is stored. There is no key cache, so a revoked key stops working immediately.
 - Each link belongs to the client of the key that created it; other clients get `404`.
 
-There is no portal yet. The platform team creates clients and keys by hand: see [`docs/operations.md`](docs/operations.md). For tests and the sandbox, `app.security.bootstrap-client-key` creates a client named `bootstrap` with that key at start-up.
+- Normal keys are never rate limited; guest keys are (see [Guest access](#guest-access-and-swagger-sandbox)).
+
+Clients create, renew and revoke their keys in the [client portal](#client-portal). For tests and the sandbox, `app.security.bootstrap-client-key` still creates a client named `bootstrap` with that key at start-up; keys can also be created by hand ([`docs/operations.md`](docs/operations.md)).
+
+## Client portal
+
+Server-rendered pages (Thymeleaf, no JavaScript framework) under `/admin`, in the same application. Locally: `http://localhost:8080/admin/login`; in the Docker stack: `https://trimme.test/admin/login`.
+
+**Signing in**
+
+- Sign in with your email and password. Every failure shows the same message. After **5 failed sign-ins** in a row the account is locked for **15 minutes**.
+- New accounts (and the first admin) must choose a new password at the first sign-in: every page redirects to `/admin/password` until a password of **at least 12 characters**, different from the temporary one, is saved.
+- The session cookie `TRIMME_SESSION` is `Secure`, `HttpOnly` and `SameSite=Lax`; sessions end after **30 minutes** without activity. All forms carry a CSRF token. Sign out with the **Sign out** button (`POST /admin/logout`).
+
+**Admin: clients** (`/admin/clients`, role `ADMIN`)
+
+- The first admin is created at start-up from `app.admin.email` and `app.admin.initial-password` if no account has that email.
+- **Create client:** team name and email (the user ID). The account gets the temporary password `app.accounts.temp-password` (default `admin123`), which is emailed to the client (Spring Mail; locally Mailpit). If the email cannot be sent, the account is still created and the page says so, so the admin can pass the password on another way.
+- **Disable:** the client can no longer sign in and all its keys stop working at once. Admin accounts cannot be disabled here. The page also shows how many guest sessions are active.
+
+**API keys** (`/admin/keys`, roles `CLIENT` and `ADMIN`)
+
+- The list shows each key's name, prefix and last 4 characters, created and last used time (updated at most once a minute) and status (`active`, `revoked`, `expired`).
+- **Generate:** give the key a name (unique among your active keys). The full key is shown **once**, with **Copy** (clipboard) and **Download** (`trimme-<name>.env` containing `TRIMME_API_KEY=<key>`, built in the browser). The page is sent with `Cache-Control: no-store`; no page or endpoint ever shows the key again.
+- **Renew:** creates a new key with the same name (shown once); the old key keeps working for `app.keys.renew-overlap` (default 7 days) and is then refused, so you can switch without downtime.
+- **Revoke:** the key stops working immediately.
+- You only ever see and change your own keys; another client's key id answers `404`.
+
+## Guest access and Swagger sandbox
+
+Only when `app.environment=sandbox` (never in `prod`, whatever `app.guest.enabled` says):
+
+- **Swagger UI** at `/swagger-ui.html` (API description at `/v3/api-docs`) describes `/api/**`. Use **Authorize** with a `tm_test_` key. In `prod` both paths answer `404`.
+- **Try as guest:** the sign-in page has a **Try as guest** button. It creates a guest account and shows a guest key once (Copy / Download `trimme-guest.env`), then links to Swagger UI. No sign-up is needed.
+- Guest limits: the key and the guest session end after **2 hours** (absolute); **1 API request per second** (`429` with `Retry-After: 1`); at most **20 links**; at most **10 guest sign-ups per hour** per client IP (the IP is kept only as a keyed hash in Redis for an hour). If Redis cannot be reached, guest API calls get `503` and new guests are refused; normal keys are not affected.
+- Every 5 minutes a job ends guests whose key has run out: their links are deleted (they answer `410`), the key is revoked and the guest account disabled.
 
 ## Configuration
 
@@ -273,6 +326,17 @@ Settings can be given as environment variables (relaxed binding, shown below) or
 | `app.environment` | `APP_ENVIRONMENT` | `prod` | `sandbox` (keys `tm_test_`) or `prod` (keys `tm_live_`). Any other value stops start-up |
 | `app.base-url` | `APP_BASE_URL` | `http://localhost:8080` | Public base URL used to build `shortUrl` and `Location`. Must have a host. **Must be `https://` in `prod`** |
 | `app.security.bootstrap-client-key` | `APP_SECURITY_BOOTSTRAP_CLIENT_KEY` | empty | Optional key of a `bootstrap` client created at start-up. Must match the environment prefix; the application refuses to start otherwise. Never logged |
+| `app.admin.email` | `APP_ADMIN_EMAIL` | empty | Email of the first portal admin, created at start-up if missing. When empty, no admin is created |
+| `app.admin.initial-password` | `APP_ADMIN_INITIAL_PASSWORD` | empty | The admin's first password; must be changed at the first sign-in. Never logged |
+| `app.accounts.temp-password` | `APP_ACCOUNTS_TEMP_PASSWORD` | `admin123` | Temporary password of new client accounts |
+| `app.keys.renew-overlap` | `APP_KEYS_RENEW_OVERLAP` | `P7D` | How long a renewed key keeps working |
+| `app.guest.enabled` | `APP_GUEST_ENABLED` | `true` | Guest access (only ever active in `sandbox`) |
+| `app.guest.ttl` | `APP_GUEST_TTL` | `PT2H` | Life of a guest key and session |
+| `app.guest.rate-per-second` | `APP_GUEST_RATE_PER_SECOND` | `1` | API requests per second per guest key |
+| `app.guest.max-links` | `APP_GUEST_MAX_LINKS` | `20` | Links per guest |
+| `app.guest.signups-per-hour` | `APP_GUEST_SIGNUPS_PER_HOUR` | `10` | Guest sign-ups per hour per client IP |
+| `app.guest.ip-hash-key` | `APP_GUEST_IP_HASH_KEY` | random per start | Key for hashing client IPs. Set it when running several instances |
+| `spring.mail.host` / `.port` | `SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` | not set | Mail server for temporary passwords (Mailpit `mailpit:1025` in Docker) |
 | `app.clicks.flush-interval` | `APP_CLICKS_FLUSH_INTERVAL` | `PT1S` | How often pending click counts are written to PostgreSQL |
 | `spring.datasource.url` | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/${POSTGRES_DB:urlshortener}` | PostgreSQL connection |
 | `spring.datasource.username` | `POSTGRES_USER` / `SPRING_DATASOURCE_USERNAME` | `urlshortener` | |
@@ -280,7 +344,7 @@ Settings can be given as environment variables (relaxed binding, shown below) or
 | `spring.data.redis.host` / `.port` | `SPRING_DATA_REDIS_HOST` / `SPRING_DATA_REDIS_PORT` | `localhost` / `6379` | Redis connection. Command timeout is 50 ms, connect timeout 500 ms |
 | `server.port` | `SERVER_PORT` | `8080` | HTTP port |
 
-Fixed in code (not configurable): link cache TTL 48 hours, cache purge reconciliation every 5 seconds, request body limit 8 KiB, at most 5 attempts to generate a free code.
+Fixed in code or `application.yml`: link cache TTL 48 hours, cache purge reconciliation every 5 seconds, guest expiry every 5 minutes, request body limit 8 KiB, at most 5 attempts to generate a free code, portal session timeout 30 minutes, sign-in lockout 5 failures / 15 minutes, BCrypt strength 10.
 
 Actuator exposes `health`, `info` and `prometheus` without a key. The Redis health indicator is switched off on purpose, so a Redis outage does not take an instance out of service.
 
@@ -295,8 +359,10 @@ Actuator exposes `health`, `info` and `prometheus` without a key. The Redis heal
 
 ## Limitations
 
-- **No rate limiting or quotas.** A leaked key can create links until it is revoked.
-- **No client portal or key management.** Keys are created by hand ([`docs/operations.md`](docs/operations.md)).
+- **No rate limiting or quotas for normal keys** (only guest keys are limited). A leaked key can create links until it is revoked in the portal.
+- **Portal sessions live in memory.** With more than one instance, `/admin` needs sticky routing; a restart signs everyone out.
+- **Guest sign-up limit per IP behind a proxy.** The application does not read `X-Forwarded-For`, so behind Caddy all guests share the proxy's address and the 10-per-hour limit applies to all of them together.
+- **No password reset by email.** An admin creates a new account; a locked account unlocks after 15 minutes.
 - **No update, expiry, listing, search or bulk create.** `PATCH` returns `405`, and `expiresInSeconds` in a request is ignored.
 - **No CORS.** The API is meant to be called by servers, not by browsers.
 - **Targets are not scanned** for malware or phishing, and private or internal hosts are allowed.
@@ -305,7 +371,7 @@ Actuator exposes `health`, `info` and `prometheus` without a key. The Redis heal
 - Link details always show the PostgreSQL count only when Redis is down, so clicks still pending in Redis appear again once Redis is back.
 - The service has no circuit breaker; with Redis unreachable each redirect can wait up to the 50 ms Redis timeout before falling back.
 
-### Open review findings (v1a)
+### Open review findings (from the v1a review)
 
 The orchestrator's reviewer accepted the behaviour (all 27 acceptance scenarios and 7 integration tests pass) but
 asked for more work before production. The full list is in [`docs/review.md`](docs/review.md); the main items:
@@ -315,7 +381,7 @@ asked for more work before production. The full list is in [`docs/review.md`](do
 - **M1:** the domain uses the persistence classes directly instead of ports (design D1).
 - **M2:** Lettuce is not set to reject commands while Redis is disconnected, so a click can be counted twice
   during Redis trouble.
-- **M3:** the Hikari connection timeout and a scheduler pool of 2 or more are not configured.
+- **M3:** the Hikari connection timeout is not configured (the scheduler pool is now 2).
 - **M4:** errors raised outside Spring MVC are not returned as `application/problem+json`.
 - **M5:** the 8 KiB body limit does not cover chunked request bodies (see above).
 
@@ -325,7 +391,7 @@ Needs JDK 21+ and **Docker running** (tests start throwaway PostgreSQL 17 and Re
 
 ```bash
 ./mvnw verify                                              # unit + integration tests, JaCoCo, Checkstyle, SpotBugs
-./mvnw verify -Pacceptance -Dacceptance.groups=greenfield  # Cucumber acceptance scenarios for v1a
+./mvnw verify -Pacceptance -Dacceptance.groups=greenfield,adminui  # Cucumber acceptance: v1a API and v1b portal
 ```
 
 | Tests | Where | Report |
@@ -334,13 +400,13 @@ Needs JDK 21+ and **Docker running** (tests start throwaway PostgreSQL 17 and Re
 | Integration (`*IT.java`, real PostgreSQL and Redis) | `src/test/java` | `target/failsafe-reports`, coverage in `target/site/jacoco/index.html` |
 | Acceptance (Cucumber, human-owned contract) | `src/test/resources/features/<release>/TRIM-nn-*.feature` | `target/cucumber-reports/acceptance.html` |
 
-The test configuration (`src/test/resources/application.properties`) sets `app.environment=sandbox` and `app.security.bootstrap-client-key=tm_test_AcceptanceTestKey000000000000000`, which is the key the acceptance tests use.
+The test configuration (`src/test/resources/application.properties`) sets `app.environment=sandbox` and `app.security.bootstrap-client-key=tm_test_AcceptanceTestKey000000000000000`, which is the key the acceptance tests use, and the admin email and initial password that the portal acceptance steps (`PortalSteps`) sign in with.
 
 What humans own in this repository: the acceptance features and steps, `pom.xml`, database migrations, `docs/EPIC.md`, `Dockerfile`, `docker-compose.yml`, `caddy/` and `observability/`.
 
 ## Run the whole stack in Docker
 
-`docker-compose.yml` starts the app behind Caddy (HTTPS) together with PostgreSQL, Redis, Mailpit, Prometheus and Grafana. It is shared with the later client portal (v1b), so it still asks for `APP_ADMIN_EMAIL` and `APP_ADMIN_INITIAL_PASSWORD`; v1a ignores them.
+`docker-compose.yml` starts the app behind Caddy (HTTPS) together with PostgreSQL, Redis, Mailpit, Prometheus and Grafana. It needs `APP_ADMIN_EMAIL` and `APP_ADMIN_INITIAL_PASSWORD` for the first portal admin.
 
 1. Create a `.env` file next to `docker-compose.yml` with at least `POSTGRES_PASSWORD`, `APP_ADMIN_EMAIL` and `APP_ADMIN_INITIAL_PASSWORD` (copy `.env.example` if present).
 2. Map the host name: `echo "127.0.0.1 trimme.test" | sudo tee -a /etc/hosts`.
@@ -353,6 +419,8 @@ The compose file runs the app with `APP_ENVIRONMENT=sandbox` and `APP_BASE_URL=h
 | What | Where |
 |---|---|
 | Short links and API | `https://trimme.test/<code>`, `https://trimme.test/api/v1/urls` |
+| Client portal, Swagger UI | `https://trimme.test/admin/login`, `https://trimme.test/swagger-ui.html` |
+| Mailpit (emails with temporary passwords) | `http://trimme.test:8025` |
 | Prometheus, Grafana | `http://trimme.test:9090`, `http://trimme.test:3000` |
 | PostgreSQL, Redis | `trimme.test:5432`, `trimme.test:6379` |
 
@@ -369,6 +437,8 @@ Metrics are exposed at `/actuator/prometheus`, tagged `application="url-shortene
 | `urls_redirect_seconds` | Redirect latency histogram |
 | `urls_code_collisions_total` | Generated-code collisions |
 | `urls_cache_requests_total{result=hit\|miss\|error}` | Redis cache lookups |
+| `portal_logins_total{result=success\|failure\|locked}` | Portal sign-ins |
+| `portal_guests_created_total` | Guest accounts created |
 
 Prometheus, the Grafana dashboard and the alerts are described in [`observability/README.md`](observability/README.md). No metric label or log line contains a code, URL, key or client data.
 
@@ -376,7 +446,8 @@ Prometheus, the Grafana dashboard and the alerts are described in [`observabilit
 
 - [`docs/EPIC.md`](docs/EPIC.md): the product owner's epic and stories.
 - [`docs/spec.md`](docs/spec.md): functional and non-functional requirements for v1a.
-- [`docs/design.md`](docs/design.md): the architecture and the scaling path. The implementation is deliberately more compact than the design (plain `JdbcClient` and a servlet filter for API keys instead of JPA adapters and Spring Security).
+- [`docs/change-impact.md`](docs/change-impact.md): impact analysis of the v1b portal and guest access.
+- [`docs/design.md`](docs/design.md): the architecture and the scaling path (§20: client portal and guest sandbox). The implementation is deliberately more compact than the design (plain `JdbcClient` and a servlet filter for API keys instead of JPA adapters and Spring Security).
 - [`docs/test-plan.md`](docs/test-plan.md): the test plan.
 - [`docs/operations.md`](docs/operations.md): creating clients and API keys by hand.
 
