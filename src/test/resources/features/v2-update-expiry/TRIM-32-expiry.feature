@@ -1,5 +1,5 @@
 # Epic TRIM-1, docs/EPIC.md. HUMAN-OWNED CONTRACT (policy CC-004).
-@brownfield @TRIM-22
+@brownfield @TRIM-32
 Feature: Links that expire
   As a client, I want a link to stop working after the campaign ends.
 

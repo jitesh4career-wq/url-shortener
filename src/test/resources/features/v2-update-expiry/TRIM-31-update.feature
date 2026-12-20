@@ -1,5 +1,5 @@
 # Epic TRIM-1, docs/EPIC.md. HUMAN-OWNED CONTRACT (policy CC-004).
-@brownfield @TRIM-21
+@brownfield @TRIM-31
 Feature: Change where a link points
   As a client, I want to change the target of a short link, so that I can fix a mistake without reprinting.
 

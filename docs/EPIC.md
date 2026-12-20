@@ -40,9 +40,9 @@ lets each client team manage its own links.
 | Release | Stories | Why |
 |---|---|---|
 | v1a Link API | TRIM-11 to TRIM-19 | Create, use, check and remove links; secure and fast |
-| v1b Client portal | TRIM-41 to TRIM-45 | Client teams manage their own API keys |
-| v2 | TRIM-21, TRIM-22 | Fix links without reprinting; time-limited campaigns |
-| v3 | TRIM-31 | Large campaigns in one go |
+| v1b Client portal | TRIM-21 to TRIM-25 | Client teams manage their own API keys |
+| v2 | TRIM-31, TRIM-32 | Fix links without reprinting; time-limited campaigns |
+| v3 | TRIM-41, TRIM-42 | Large campaigns in one go; links on the client's own domain |
 
 Each release keeps the previous release's behaviour. Acceptance scenarios for each story are written with QA
 (`src/test/resources/features/`) before the build.
@@ -70,17 +70,20 @@ Each release keeps the previous release's behaviour. Acceptance scenarios for ea
 
 ### v1b Client portal
 
-- **TRIM-41** The admin creates client accounts; the client gets a temporary password by email.
-- **TRIM-42** Clients sign in and out, and must change the temporary password first.
-- **TRIM-43** Clients generate an API key, see it only once, and can copy or download it.
-- **TRIM-44** Clients renew a key without breaking their integration, and revoke a leaked key at once.
-- **TRIM-45** Clients try the API in a sandbox before going live.
+- **TRIM-21** The admin creates client accounts; the client gets a temporary password by email.
+- **TRIM-22** Clients sign in and out, and must change the temporary password first.
+- **TRIM-23** Clients generate an API key, see it only once, and can copy or download it.
+- **TRIM-24** Clients renew a key without breaking their integration, and revoke a leaked key at once.
+- **TRIM-25** Clients try the API in a sandbox before going live.
 
 ### v2 and v3
 
-- **TRIM-21** Change where a link points, without changing the short link.
-- **TRIM-22** Links that stop working when a campaign ends.
-- **TRIM-31** Create many links in one request.
+- **TRIM-31** Change where a link points, without changing the short link.
+- **TRIM-32** Links that stop working when a campaign ends.
+- **TRIM-41** Create many links in one request.
+- **TRIM-42 Use our own domain.** As a client, I want short links on my own domain (for example
+  `go.acme.com/summer`), so that customers trust them. I prove I own the domain; my links then use it, served
+  securely. A link opens only on its owner's domain or on TrimMe's own.
 
 ## 6. Non-functional requirements
 
@@ -107,7 +110,7 @@ someone deletes them.
 
 ## 7. Out of scope
 
-Self sign-up, listing or searching links, statistics beyond a click count, custom domains, billing, QR codes.
+Self sign-up, listing or searching links, statistics beyond a click count, billing, QR codes.
 Later: scanning targets for malware or phishing, and removal of harmful links by TrimMe staff.
 
 ## 8. Definition of done
