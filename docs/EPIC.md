@@ -22,7 +22,7 @@ lets each client team manage its own links.
 | Measure | Target |
 |---|---|
 | Campaign links created through TrimMe | 90 % within three months of v1 |
-| Redirects | Feel instant, also for popular links clicked by thousands of people |
+| Redirects | Feel instant, also for popular links clicked by thousands of people (see section 6) |
 | Client teams onboarded without help from the platform team | All |
 | Personal data collected from people who click | None |
 
@@ -85,12 +85,26 @@ Each release keeps the previous release's behaviour. Acceptance scenarios for ea
 
 ## 6. Non-functional requirements
 
+### Volume and growth
+
+| Period | Redirects per day | New links per day | Links in total | Peak redirects per second |
+|---|---|---|---|---|
+| First 3 months | 100,000 | 2,000 | about 200,000 | 50 (campaign burst) |
+| End of year 1 | 1 million | 10,000 | about 3 million | 500 |
+| End of year 3 | 10 million | 50,000 | about 50 million | 2,000, from several regions |
+
+People click far more than clients create: expect 50 to 100 redirects for every new link. Links are kept until
+someone deletes them.
+
+### Quality targets
+
+- **Speed:** 95 % of redirects in under 50 ms; popular links in under 10 ms. 95 % of creates in under 100 ms.
+- **Availability:** 99.9 %. Redirects keep working when a supporting component fails.
 - **Security:** HTTPS only; secrets never stored in plain text.
 - **Privacy:** nothing about the people who click is stored, only counts.
 - **Monitoring:** we can see health, speed, errors and usage on a dashboard, with alerts.
 - **Data:** nothing is lost when the service restarts.
 - **Quality:** automated tests for every story; the team's code-quality checks pass.
-- **Platform:** Java and Spring Boot, PostgreSQL, Redis, Docker (company standard).
 
 ## 7. Out of scope
 
