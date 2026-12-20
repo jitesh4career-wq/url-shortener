@@ -33,7 +33,6 @@ lets each client team manage its own links.
 | TrimMe admin | Creates client accounts |
 | Client developer | Gets an API key, tries the API, then integrates the marketing tool |
 | Campaign manager | Short, readable links; knows whether a link is used |
-| Support engineer | Removes a wrong or harmful link quickly |
 | Customer | Clicks a short link and lands on the right page, safely |
 
 ## 4. Release plan
@@ -59,10 +58,10 @@ Each release keeps the previous release's behaviour. Acceptance scenarios for ea
 - **TRIM-13 Follow a short link.** As a customer, I want a short link to take me to the right page without logging
   in. Every click is counted.
 - **TRIM-14 See link details.** As a client, I want to see my link and how often it was clicked.
-- **TRIM-15 Delete a link.** As a support engineer, I want to remove a wrong or harmful link so nobody reaches it
-  again, and its code is never reused.
+- **TRIM-15 Delete a link.** As a client, I want to delete my own wrong link so nobody reaches it again, and its
+  code is never reused.
 - **TRIM-16 Clear errors, safe links.** As a client developer, I want clear, consistent errors. As the company, we
-  accept only normal web links and never expose internal details.
+  accept only normal web links (never links to TrimMe itself) and never expose internal details.
 - **TRIM-17 Only known clients.** As the company, I want only client teams with an API key to create and manage
   links, and each team to see only its own links. Following a link stays public.
 - **TRIM-18 Secure links.** As a customer, I want short links served securely (HTTPS).
@@ -109,6 +108,7 @@ someone deletes them.
 ## 7. Out of scope
 
 Self sign-up, listing or searching links, statistics beyond a click count, custom domains, billing, QR codes.
+Later: scanning targets for malware or phishing, and removal of harmful links by TrimMe staff.
 
 ## 8. Definition of done
 
