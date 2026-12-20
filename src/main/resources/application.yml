@@ -1,9 +1,24 @@
 spring:
   application:
     name: url-shortener
+  datasource:
+    url: jdbc:postgresql://localhost:5432/${POSTGRES_DB:urlshortener}
+    username: ${POSTGRES_USER:urlshortener}
+    password: ${POSTGRES_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  data:
+    redis:
+      timeout: 50ms
+      connect-timeout: 500ms
 
 server:
   port: 8080
+  tomcat:
+    accesslog:
+      enabled: false
 
 management:
   endpoints:
@@ -14,6 +29,9 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    redis:
+      enabled: false
   metrics:
     tags:
       application: ${spring.application.name}
