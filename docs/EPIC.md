@@ -42,7 +42,7 @@ lets each client team manage its own links.
 | v1a Link API | TRIM-11 to TRIM-19 | Create, use, check and remove links; secure and fast |
 | v1b Client portal | TRIM-21 to TRIM-25 | Client teams manage their own API keys |
 | v2 | TRIM-31, TRIM-32 | Fix links without reprinting; time-limited campaigns |
-| v3 | TRIM-41, TRIM-42 | Large campaigns in one go; links on the client's own domain |
+| v3 | TRIM-41 to TRIM-43 | Large campaigns in one go; links on the client's own domain; keys that expire |
 
 Each release keeps the previous release's behaviour. Acceptance scenarios for each story are written with QA
 (`src/test/resources/features/`) before the build.
@@ -84,6 +84,8 @@ Each release keeps the previous release's behaviour. Acceptance scenarios for ea
 - **TRIM-42 Use our own domain.** As a client, I want short links on my own domain (for example
   `go.acme.com/summer`), so that customers trust them. I prove I own the domain; my links then use it, served
   securely. A link opens only on its owner's domain or on TrimMe's own.
+- **TRIM-43 Keys that expire.** As a client, I want to choose when a new API key expires (never, 90 days or one
+  year) and get reminder emails before it does, so that forgotten keys stop working without surprising us.
 
 ## 6. Non-functional requirements
 
