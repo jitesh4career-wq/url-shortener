@@ -128,7 +128,7 @@ Purpose: a visitor without an account can try every v1a API call at once.
 | Sign-up limit | `app.guest.signups-per-hour` (default 10) per client IP. The raw IP is never stored: Redis key `gs:{HMAC-SHA256(ip, app.guest.ip-hash-key)}` with a 1-hour expiry. Over the limit: the guest page shows "Too many guest sessions from your network, try again later" with status 429. The client IP comes from the servlet remote address (Caddy sets it via the trusted proxy settings); `X-Forwarded-For` from untrusted sources is ignored |
 | Clean-up | A scheduled job (every 5 minutes) finds guest clients whose key ended, soft-deletes their links, revokes the key and sets `disabled_at`. Rows are kept (codes stay reserved) |
 | Admin view | `/admin/clients` shows the number of active guests; guests are not listed one by one |
-| Metrics | `portal_guests_created_total`, `api_rate_limited_total{reason=rate|links}` |
+| Metrics | `portal_guests_created_total` (published as `portal_guest_signups_total` since v1.1.1), `api_rate_limited_total{reason=rate|links}` (planned, not implemented) |
 
 Configuration: `app.guest.enabled`, `app.guest.ttl`, `app.guest.rate-per-second`, `app.guest.max-links`,
 `app.guest.signups-per-hour`, `app.guest.ip-hash-key` (environment variable, required when guests are enabled).

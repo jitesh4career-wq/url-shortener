@@ -283,6 +283,338 @@
       }
     },
     {
+      "id": 15,
+      "type": "row",
+      "title": "API operations (calls, all outcomes)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Create link calls (24 h)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "POST /api/v1/urls: every call, successful or not (see the status panel for the split). Also counts the first call of a new series (plain increase() would miss it).",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{method=~\"POST\",uri=\"/api/v1/urls\"}[24h])) + (sum(min_over_time(http_server_requests_seconds_count{method=~\"POST\",uri=\"/api/v1/urls\"}[24h]) unless http_server_requests_seconds_count{method=~\"POST\",uri=\"/api/v1/urls\"} offset 24h) or vector(0))"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Get details calls (24 h)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "GET /api/v1/urls/{code}: every call, successful or not (see the status panel for the split). Also counts the first call of a new series (plain increase() would miss it).",
+      "gridPos": {
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{method=~\"GET\",uri=\"/api/v1/urls/{code}\"}[24h])) + (sum(min_over_time(http_server_requests_seconds_count{method=~\"GET\",uri=\"/api/v1/urls/{code}\"}[24h]) unless http_server_requests_seconds_count{method=~\"GET\",uri=\"/api/v1/urls/{code}\"} offset 24h) or vector(0))"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "Redirect calls (24 h)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "GET|HEAD /{code}: every call, successful or not (see the status panel for the split). Also counts the first call of a new series (plain increase() would miss it).",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{method=~\"GET|HEAD\",uri=\"/{code}\"}[24h])) + (sum(min_over_time(http_server_requests_seconds_count{method=~\"GET|HEAD\",uri=\"/{code}\"}[24h]) unless http_server_requests_seconds_count{method=~\"GET|HEAD\",uri=\"/{code}\"} offset 24h) or vector(0))"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "Delete link calls (24 h)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "DELETE /api/v1/urls/{code}: every call, successful or not (see the status panel for the split). Also counts the first call of a new series (plain increase() would miss it).",
+      "gridPos": {
+        "x": 18,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{method=~\"DELETE\",uri=\"/api/v1/urls/{code}\"}[24h])) + (sum(min_over_time(http_server_requests_seconds_count{method=~\"DELETE\",uri=\"/api/v1/urls/{code}\"}[24h]) unless http_server_requests_seconds_count{method=~\"DELETE\",uri=\"/api/v1/urls/{code}\"} offset 24h) or vector(0))"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "API calls per minute by operation",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "legendFormat": "Create link",
+          "expr": "sum(rate(http_server_requests_seconds_count{method=~\"POST\",uri=\"/api/v1/urls\"}[5m])) * 60"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "legendFormat": "Get details",
+          "expr": "sum(rate(http_server_requests_seconds_count{method=~\"GET\",uri=\"/api/v1/urls/{code}\"}[5m])) * 60"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "legendFormat": "Redirect",
+          "expr": "sum(rate(http_server_requests_seconds_count{method=~\"GET|HEAD\",uri=\"/{code}\"}[5m])) * 60"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "legendFormat": "Delete link",
+          "expr": "sum(rate(http_server_requests_seconds_count{method=~\"DELETE\",uri=\"/api/v1/urls/{code}\"}[5m])) * 60"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "API responses per minute by operation and status",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Status per endpoint, e.g. 201 created, 409 alias taken, 302 redirect, 404 unknown code, 410 deleted, 429 guest rate limit.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "legendFormat": "{{method}} {{uri}} {{status}}",
+          "expr": "sum by (method, uri, status) (rate(http_server_requests_seconds_count{uri=~\"/api/v1/urls|/api/v1/urls/\\\\{code\\\\}|/\\\\{code\\\\}\"}[5m])) * 60"
+        }
+      ]
+    },
+    {
       "id": 6,
       "type": "timeseries",
       "title": "Links created per minute",
@@ -292,7 +624,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 17,
         "w": 12,
         "h": 8
       },
@@ -333,7 +665,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 4,
+        "y": 17,
         "w": 12,
         "h": 8
       },
@@ -374,7 +706,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 25,
         "w": 12,
         "h": 8
       },
@@ -433,7 +765,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 12,
+        "y": 25,
         "w": 12,
         "h": 8
       },
@@ -474,7 +806,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 33,
         "w": 8,
         "h": 8
       },
@@ -515,7 +847,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 20,
+        "y": 33,
         "w": 8,
         "h": 8
       },
@@ -565,7 +897,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 20,
+        "y": 33,
         "w": 8,
         "h": 8
       },
@@ -615,7 +947,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 41,
         "w": 12,
         "h": 8
       },
@@ -658,7 +990,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 28,
+        "y": 41,
         "w": 12,
         "h": 8
       },

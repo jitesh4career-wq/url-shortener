@@ -17,8 +17,8 @@ and evaluates the alerts.
 ## Run with Docker (everything in containers)
 
 ```bash
-docker compose up -d --build    # builds the app image, starts app + PostgreSQL + Prometheus + Grafana
-docker compose ps               # all four should be "Up"
+docker compose up -d --build    # builds the app image, starts Caddy, app, PostgreSQL, Redis, Mailpit, Prometheus, Grafana
+docker compose ps               # all seven should be "Up"
 docker compose logs -f app      # follow the app's logs (Ctrl+C stops following)
 docker compose down             # stop and remove the containers
 ```
@@ -45,6 +45,10 @@ grafana server --homepath "$(brew --prefix grafana)/share/grafana"
 
 ## Notes
 
-- Panels for `urls_*` metrics stay empty until the application code records them (names in the design doc).
+- A panel stays empty until its metric has been recorded at least once (create a link, follow it). Metric names
+  must not end in `_created`: the Prometheus client drops that suffix (fixed in v1.1.1, guarded by `PrometheusMetricsIT`).
+- The 24-hour API panels also count the first call of a new series, which plain `increase()` would miss.
+- Grafana reloads the dashboard file automatically about every 10 seconds; editing it in the Grafana UI is disabled.
 - Alert notifications (email, Slack, PagerDuty) are configured per environment, not here.
-- This folder is human-owned: agents in an orchestrator run cannot write here.
+- This folder is human-owned. In an orchestrator run an agent may change `grafana/dashboards/` only with a human's
+  approval (policy SEC-003); everything else here is read-only for agents.

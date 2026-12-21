@@ -913,6 +913,10 @@ Metrics (names and labels fixed by `observability/`):
 | `urls_cache_requests_total{result=hit/miss/error}` | `RedisLinkCache.lookup`, once per lookup |
 | `http_server_requests_seconds_*` | Spring MVC, with route-template `uri` (`/{code}`, never the actual code) |
 
+> **Note (v1.1.1):** the counters were renamed: links created are published as `urls_shortened_total` and guest
+> sign-ups as `portal_guest_signups_total`, because the Prometheus client drops a `_created` suffix. See
+> `docs/review-v1.1.1.md`.
+
 No label, log line or trace attribute contains a code, URL, key or client data.
 
 ## 16. Scaling path

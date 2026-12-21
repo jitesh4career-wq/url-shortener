@@ -1,4 +1,4 @@
-# TrimMe URL Shortener (v1.1: Link API and client portal)
+# TrimMe URL Shortener (v1.1.1: Link API and client portal)
 
 TrimMe is a Spring Boot 4.2 / Java 21 service that creates short links, redirects customers to the original page, and counts every click.
 
@@ -8,7 +8,7 @@ TrimMe is a Spring Boot 4.2 / Java 21 service that creates short links, redirect
 - In the sandbox, anyone can **try the API as a guest** for 2 hours, and the API is described in **Swagger UI**.
 - PostgreSQL is the source of truth (schema by Flyway). Redis holds the link cache, pending click counts and the guest rate limits.
 
-This is release v1.1: the v1a Link API, the v1b client portal, and v1.1 hardening (Redis and database resilience, exactly-once click counting, more tests). Changing links and expiry (v2) and bulk create (v3) are not part of it.
+This is release v1.1.1: the v1a Link API, the v1b client portal, v1.1 hardening (Redis and database resilience, exactly-once click counting, more tests) and the v1.1.1 metrics fix (two counters had the wrong Prometheus names). Changing links and expiry (v2) and bulk create (v3) are not part of it.
 
 ## Contents
 
@@ -470,9 +470,9 @@ Actuator exposes `health`, `info` and `prometheus` without a key. The Redis heal
 
 ### Open review findings
 
-Three reviews describe the code: [`docs/review.md`](docs/review.md) (v1a API),
-[`docs/review-v1b.md`](docs/review-v1b.md) (client portal) and [`docs/review-v1.1.md`](docs/review-v1.1.md)
-(hardening, approved after two fix rounds).
+Four reviews describe the code: [`docs/review.md`](docs/review.md) (v1a API),
+[`docs/review-v1b.md`](docs/review-v1b.md) (client portal), [`docs/review-v1.1.md`](docs/review-v1.1.md)
+(hardening, approved after two fix rounds) and [`docs/review-v1.1.1.md`](docs/review-v1.1.1.md) (metrics fix).
 
 Done in v1.1 (from the v1a review):
 
@@ -496,6 +496,9 @@ Still open:
   from a load test (each click keeps a token key for `app.clicks.token-ttl`); very short token lifetimes make
   reconciliation rare; the token is deleted before the PostgreSQL correction, so a rare click can still be counted
   twice; `docs/design.md` §9.3 does not describe the token step yet.
+- From the v1.1.1 review (minor): link counts recorded before the upgrade stay under the old name `urls_total`;
+  `PrometheusMetricsIT` does not cover sign-in and collision metrics; `docs/change-impact.md` lists an
+  `api_rate_limited_total` metric that was never implemented (guest limits show as HTTP `429` only).
 
 ## Build and test
 
@@ -595,7 +598,7 @@ Metrics are exposed at `/actuator/prometheus`, tagged `application="url-shortene
 
 Names never end in `_created`: the Prometheus client reserves that suffix and would drop it (`urls.created` became `urls_total` before v1.1.1). `PrometheusMetricsIT` reads `/actuator/prometheus` and checks the link, redirect, cache and guest metric names.
 
-Prometheus, the Grafana dashboard and the alerts are described in [`observability/README.md`](observability/README.md). No metric label or log line contains a code, URL, key or client data.
+The Grafana dashboard **URL Shortener** has a top row (instance, links created, redirects, redirect p95, 5xx rate), an **API operations** section (create, get details, redirect and delete calls in 24 h, calls per minute, responses by status), link and redirect graphs, cache, JVM and CPU panels. Prometheus, the dashboard and the alerts are described in [`observability/README.md`](observability/README.md). No metric label or log line contains a code, URL, key or client data.
 
 ## More documentation
 
@@ -603,6 +606,7 @@ Prometheus, the Grafana dashboard and the alerts are described in [`observabilit
 - [`docs/spec.md`](docs/spec.md): functional and non-functional requirements for v1a.
 - [`docs/review-v1b.md`](docs/review-v1b.md): code review of the v1b portal and guest access (open follow-ups M2, M3).
 - [`docs/review-v1.1.md`](docs/review-v1.1.md): code review of the v1.1 hardening (approved; minor follow-ups).
+- [`docs/review-v1.1.1.md`](docs/review-v1.1.1.md): code review of the v1.1.1 metrics fix (approved; minor follow-ups).
 - [`docs/change-impact.md`](docs/change-impact.md): impact analysis of the v1b portal and guest access.
 - [`docs/design.md`](docs/design.md): the architecture and the scaling path (§20: client portal and guest sandbox). The implementation is deliberately more compact than the design (plain `JdbcClient` and a servlet filter for API keys instead of JPA adapters and Spring Security).
 - [`docs/test-plan.md`](docs/test-plan.md): the test plan.

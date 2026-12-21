@@ -146,6 +146,10 @@ Acceptance criteria (names and labels come from `observability/`):
 7. No metric label, log line or trace attribute contains a code, a target URL, an API key or any client data (low cardinality, no secrets).
 8. `observability/` is human-owned and is not changed.
 
+> **Note (v1.1.1):** the counters were renamed: links created are published as `urls_shortened_total` and guest
+> sign-ups as `portal_guest_signups_total`, because the Prometheus client drops a `_created` suffix. See
+> `docs/review-v1.1.1.md`.
+
 ### FR-15 Data persistence and migrations
 Acceptance criteria:
 1. All persistent data (clients, keys, links, click counts, tombstones) lives in PostgreSQL, created only by Flyway migrations (no schema auto-generation). Links are kept until deleted, with no automatic purge.
