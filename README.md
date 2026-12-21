@@ -1,4 +1,4 @@
-# TrimMe URL Shortener (v1b: Link API and client portal)
+# TrimMe URL Shortener (v1.1: Link API and client portal)
 
 TrimMe is a Spring Boot 4.2 / Java 21 service that creates short links, redirects customers to the original page, and counts every click.
 
@@ -8,7 +8,7 @@ TrimMe is a Spring Boot 4.2 / Java 21 service that creates short links, redirect
 - In the sandbox, anyone can **try the API as a guest** for 2 hours, and the API is described in **Swagger UI**.
 - PostgreSQL is the source of truth (schema by Flyway). Redis holds the link cache, pending click counts and the guest rate limits.
 
-This is release v1b (v1a Link API plus the client portal). Changing links and expiry (v2) and bulk create (v3) are not part of it.
+This is release v1.1: the v1a Link API, the v1b client portal, and v1.1 hardening (Redis and database resilience, exactly-once click counting, more tests). Changing links and expiry (v2) and bulk create (v3) are not part of it.
 
 ## Contents
 
@@ -338,6 +338,7 @@ Settings can be given as environment variables (relaxed binding, shown below) or
 | `app.guest.ip-hash-key` | `APP_GUEST_IP_HASH_KEY` | random per start | Key for hashing client IPs. Set it when running several instances |
 | `spring.mail.host` / `.port` | `SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` | not set | Mail server for temporary passwords (Mailpit `mailpit:1025` in Docker) |
 | `app.clicks.flush-interval` | `APP_CLICKS_FLUSH_INTERVAL` | `PT1S` | How often pending click counts are written to PostgreSQL |
+| `app.clicks.token-ttl` | `APP_CLICKS_TOKEN_TTL` | `PT10M` | How long Redis remembers each click's one-time token. A click that fell back to PostgreSQL during a Redis stall is reconciled only if Redis is back within this time. Shorter uses less Redis memory (one small key per click while it lives, about 60–90 MB per 1 000 clicks/s at 10 minutes); longer covers longer outages. At least 1 second |
 | `spring.datasource.url` | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/${POSTGRES_DB:urlshortener}` | PostgreSQL connection |
 | `spring.datasource.username` | `POSTGRES_USER` / `SPRING_DATASOURCE_USERNAME` | `urlshortener` | |
 | `spring.datasource.password` | `POSTGRES_PASSWORD` / `SPRING_DATASOURCE_PASSWORD` | empty | |
@@ -365,24 +366,42 @@ Actuator exposes `health`, `info` and `prometheus` without a key. The Redis heal
 - **No update, expiry, listing, search or bulk create.** `PATCH` returns `405`, and `expiresInSeconds` in a request is ignored.
 - **No CORS.** The API is meant to be called by servers, not by browsers.
 - **Targets are not scanned** for malware or phishing, and private or internal hosts are allowed.
+- **Exactly-once limits.** A click that fell back to PostgreSQL during a Redis stall is reconciled by the instance
+  that served it, within the token lifetime (`app.clicks.token-ttl`, default 10 minutes). If that instance stops first, or Redis is out for longer,
+  such a click can be counted twice; it is never lost.
 - **Click loss window.** After a hard crash of Redis, up to about one second of pending click counts can be lost (links and deletes are not affected). Graceful restarts lose nothing.
 - **Body size limit** is checked through the `Content-Length` header only; chunked bodies are left to the container limits.
 - Link details always show the PostgreSQL count only when Redis is down, so clicks still pending in Redis appear again once Redis is back.
 - The service has no circuit breaker; with Redis unreachable each redirect can wait up to the 50 ms Redis timeout before falling back.
 
-### Open review findings (from the v1a review)
+### Open review findings
 
-The orchestrator's reviewer accepted the behaviour (all 27 acceptance scenarios and 7 integration tests pass) but
-asked for more work before production. The full list is in [`docs/review.md`](docs/review.md); the main items:
+Three reviews describe the code: [`docs/review.md`](docs/review.md) (v1a API),
+[`docs/review-v1b.md`](docs/review-v1b.md) (client portal) and [`docs/review-v1.1.md`](docs/review-v1.1.md)
+(hardening, approved after two fix rounds).
 
-- **B1:** many tests from [`docs/test-plan.md`](docs/test-plan.md) are not written yet: Redis and PostgreSQL outage
-  tests, exactly-once flush tests, parallel alias creation, and unit tests for the services.
-- **M1:** the domain uses the persistence classes directly instead of ports (design D1).
-- **M2:** Lettuce is not set to reject commands while Redis is disconnected, so a click can be counted twice
-  during Redis trouble.
-- **M3:** the Hikari connection timeout is not configured (the scheduler pool is now 2).
-- **M4:** errors raised outside Spring MVC are not returned as `application/problem+json`.
-- **M5:** the 8 KiB body limit does not cover chunked request bodies (see above).
+Done in v1.1 (from the v1a review):
+
+- **B1 (partly):** integration tests for a Redis outage (`RedisDownIT`), a Redis stall with late commands
+  (`RedisPauseIT`), parallel creation of one alias (`ParallelAliasIT`: exactly one `201`, the rest `409`) and the
+  exactly-once click flush (`ClickFlushIT`); unit tests for `LinkService`, `ClickService` and `ClickBuffer`.
+- **M2:** Lettuce rejects commands while Redis is disconnected. Each click also carries a one-time token: Redis
+  counts it only once (a resend after reconnecting is ignored), and a click that fell back to PostgreSQL because Redis
+  timed out is taken back from PostgreSQL if Redis ran it late. `RedisPauseIT` proves it (it fails without the fix).
+  The token lifetime is configurable (`app.clicks.token-ttl`).
+- **M3:** the Hikari connection timeout is 2 s (a lost database answers `503` quickly); the scheduler pool is 2.
+
+Still open:
+
+- From v1a: PostgreSQL-outage tests (rest of B1); the domain uses the persistence classes directly instead of ports
+  (M1, design D1); errors raised outside Spring MVC are not `application/problem+json` (M4); the 8 KiB body limit does
+  not cover chunked request bodies (M5).
+- From the portal review: a disabled client's open portal session keeps working until it times out (M2); no
+  MockMvc tests of their own for sign-in, lockout and the password change (M3).
+- From the v1.1 review (minor): no metric yet for live click tokens and unreconciled clicks, and Redis is not sized
+  from a load test (each click keeps a token key for `app.clicks.token-ttl`); very short token lifetimes make
+  reconciliation rare; the token is deleted before the PostgreSQL correction, so a rare click can still be counted
+  twice; `docs/design.md` §9.3 does not describe the token step yet.
 
 ## Build and test
 
@@ -446,6 +465,7 @@ Prometheus, the Grafana dashboard and the alerts are described in [`observabilit
 - [`docs/EPIC.md`](docs/EPIC.md): the product owner's epic and stories.
 - [`docs/spec.md`](docs/spec.md): functional and non-functional requirements for v1a.
 - [`docs/review-v1b.md`](docs/review-v1b.md): code review of the v1b portal and guest access (open follow-ups M2, M3).
+- [`docs/review-v1.1.md`](docs/review-v1.1.md): code review of the v1.1 hardening (approved; minor follow-ups).
 - [`docs/change-impact.md`](docs/change-impact.md): impact analysis of the v1b portal and guest access.
 - [`docs/design.md`](docs/design.md): the architecture and the scaling path (§20: client portal and guest sandbox). The implementation is deliberately more compact than the design (plain `JdbcClient` and a servlet filter for API keys instead of JPA adapters and Spring Security).
 - [`docs/test-plan.md`](docs/test-plan.md): the test plan.

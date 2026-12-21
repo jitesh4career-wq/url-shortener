@@ -5,6 +5,9 @@ spring:
     url: jdbc:postgresql://localhost:5432/${POSTGRES_DB:urlshortener}
     username: ${POSTGRES_USER:urlshortener}
     password: ${POSTGRES_PASSWORD:}
+    hikari:
+      # Milliseconds: a lost database answers 503 after 2 s instead of the 30 s default
+      connection-timeout: 2000
   jpa:
     open-in-view: false
     hibernate:

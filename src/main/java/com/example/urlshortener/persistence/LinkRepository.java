@@ -84,7 +84,7 @@ public class LinkRepository {
     }
 
     public void addClicks(String code, long count) {
-        jdbc.sql("UPDATE links SET click_count = click_count + :n WHERE code = :code")
+        jdbc.sql("UPDATE links SET click_count = GREATEST(click_count + :n, 0) WHERE code = :code")
                 .param("n", count)
                 .param("code", code)
                 .update();
