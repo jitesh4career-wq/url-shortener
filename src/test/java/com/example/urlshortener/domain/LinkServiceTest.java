@@ -48,7 +48,7 @@ class LinkServiceTest {
         assertThat(row.code()).isEqualTo("abc1234");
         assertThat(row.clickCount()).isZero();
         verify(cache).putActive("abc1234", URL);
-        assertThat(registry.counter("urls.created").count()).isEqualTo(1);
+        assertThat(registry.counter("urls.shortened").count()).isEqualTo(1);
     }
 
     @Test

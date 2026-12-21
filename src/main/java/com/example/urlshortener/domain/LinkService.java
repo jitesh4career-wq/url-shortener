@@ -90,7 +90,7 @@ public class LinkService {
         } else {
             code = insertGenerated(clientId, target, now);
         }
-        registry.counter("urls.created").increment();
+        registry.counter("urls.shortened").increment();
         try {
             cache.putActive(code, target);
         } catch (RuntimeException e) {
