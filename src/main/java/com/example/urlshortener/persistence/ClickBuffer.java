@@ -1,10 +1,12 @@
 package com.example.urlshortener.persistence;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -16,14 +18,12 @@ import org.springframework.stereotype.Component;
  * later ask whether an uncertain increment happened.
  */
 @Component
-public class ClickBuffer {
+public final class ClickBuffer {
 
     private static final String PENDING = "{clicks}:pending";
     private static final String BATCHES = "{clicks}:batches";
     private static final String BATCH_PREFIX = "{clicks}:batch:";
     private static final String TOKEN_PREFIX = "{clicks}:token:";
-    /** How long a token is remembered: longer than any outage after which an uncertain click is still reconciled. */
-    static final String TOKEN_TTL_SECONDS = "600";
     private static final DefaultRedisScript<Long> INCREMENT_ONCE = new DefaultRedisScript<>(
             "if redis.call('SET', KEYS[2], '1', 'NX', 'EX', ARGV[2]) then "
                     + "return redis.call('HINCRBY', KEYS[1], ARGV[1], 1) end "
@@ -35,14 +35,24 @@ public class ClickBuffer {
                     + "return ARGV[1]", String.class);
 
     private final StringRedisTemplate redis;
+    private final String tokenTtlSeconds;
 
-    public ClickBuffer(StringRedisTemplate redis) {
+    /**
+     * @param tokenTtl how long a click token is remembered ({@code app.clicks.token-ttl}, default 10 minutes): an
+     *                 uncertain click is reconciled only if Redis is back within this time; longer means safer counting
+     *                 after long outages, shorter means less Redis memory (one key per click while it lives)
+     */
+    public ClickBuffer(StringRedisTemplate redis, @Value("${app.clicks.token-ttl:PT10M}") Duration tokenTtl) {
+        if (tokenTtl == null || tokenTtl.toSeconds() < 1) {
+            throw new IllegalArgumentException("app.clicks.token-ttl must be at least 1 second");
+        }
         this.redis = redis;
+        this.tokenTtlSeconds = String.valueOf(tokenTtl.toSeconds());
     }
 
     /** Counts one click identified by {@code token}; a repeated token is ignored. */
     public void increment(String code, String token) {
-        redis.execute(INCREMENT_ONCE, List.of(PENDING, TOKEN_PREFIX + token), code, TOKEN_TTL_SECONDS);
+        redis.execute(INCREMENT_ONCE, List.of(PENDING, TOKEN_PREFIX + token), code, tokenTtlSeconds);
     }
 
     /** Whether the click with this token was counted in Redis; the token is forgotten afterwards. */

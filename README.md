@@ -338,6 +338,7 @@ Settings can be given as environment variables (relaxed binding, shown below) or
 | `app.guest.ip-hash-key` | `APP_GUEST_IP_HASH_KEY` | random per start | Key for hashing client IPs. Set it when running several instances |
 | `spring.mail.host` / `.port` | `SPRING_MAIL_HOST` / `SPRING_MAIL_PORT` | not set | Mail server for temporary passwords (Mailpit `mailpit:1025` in Docker) |
 | `app.clicks.flush-interval` | `APP_CLICKS_FLUSH_INTERVAL` | `PT1S` | How often pending click counts are written to PostgreSQL |
+| `app.clicks.token-ttl` | `APP_CLICKS_TOKEN_TTL` | `PT10M` | How long Redis remembers each click's one-time token. A click that fell back to PostgreSQL during a Redis stall is reconciled only if Redis is back within this time. Shorter uses less Redis memory (one small key per click while it lives, about 60–90 MB per 1 000 clicks/s at 10 minutes); longer covers longer outages. At least 1 second |
 | `spring.datasource.url` | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/${POSTGRES_DB:urlshortener}` | PostgreSQL connection |
 | `spring.datasource.username` | `POSTGRES_USER` / `SPRING_DATASOURCE_USERNAME` | `urlshortener` | |
 | `spring.datasource.password` | `POSTGRES_PASSWORD` / `SPRING_DATASOURCE_PASSWORD` | empty | |
@@ -366,7 +367,7 @@ Actuator exposes `health`, `info` and `prometheus` without a key. The Redis heal
 - **No CORS.** The API is meant to be called by servers, not by browsers.
 - **Targets are not scanned** for malware or phishing, and private or internal hosts are allowed.
 - **Exactly-once limits.** A click that fell back to PostgreSQL during a Redis stall is reconciled by the instance
-  that served it, within 10 minutes (the token lifetime). If that instance stops first, or Redis is out for longer,
+  that served it, within the token lifetime (`app.clicks.token-ttl`, default 10 minutes). If that instance stops first, or Redis is out for longer,
   such a click can be counted twice; it is never lost.
 - **Click loss window.** After a hard crash of Redis, up to about one second of pending click counts can be lost (links and deletes are not affected). Graceful restarts lose nothing.
 - **Body size limit** is checked through the `Content-Length` header only; chunked bodies are left to the container limits.
