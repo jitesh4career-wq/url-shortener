@@ -68,7 +68,7 @@ public class GuestService {
             keys.insert(clientId, "guest", key.hash(), key.last4(), app.environment(), endsAt);
             return new Guest(clientId, name, key, endsAt);
         });
-        registry.counter("portal.guests.created").increment();
+        registry.counter("portal.guest.signups").increment();
         return guest;
     }
 

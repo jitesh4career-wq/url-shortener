@@ -585,13 +585,15 @@ Metrics are exposed at `/actuator/prometheus`, tagged `application="url-shortene
 
 | Metric | Meaning |
 |---|---|
-| `urls_created_total` | Links created |
+| `urls_shortened_total` | Links created |
 | `urls_redirects_total{result=found\|not_found\|gone}` | Redirect outcomes |
 | `urls_redirect_seconds` | Redirect latency histogram |
 | `urls_code_collisions_total` | Generated-code collisions |
 | `urls_cache_requests_total{result=hit\|miss\|error}` | Redis cache lookups |
 | `portal_logins_total{result=success\|failure\|locked}` | Portal sign-ins |
-| `portal_guests_created_total` | Guest accounts created |
+| `portal_guest_signups_total` | Guest accounts created |
+
+Names never end in `_created`: the Prometheus client reserves that suffix and would drop it (`urls.created` became `urls_total` before v1.1.1). `PrometheusMetricsIT` reads `/actuator/prometheus` and checks the link, redirect, cache and guest metric names.
 
 Prometheus, the Grafana dashboard and the alerts are described in [`observability/README.md`](observability/README.md). No metric label or log line contains a code, URL, key or client data.
 

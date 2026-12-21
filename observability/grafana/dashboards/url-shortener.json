@@ -105,7 +105,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(urls_created_total[24h]))",
+          "expr": "sum(increase(urls_shortened_total[24h]))",
           "legendFormat": "created"
         }
       ],
@@ -303,7 +303,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(urls_created_total[5m])) * 60",
+          "expr": "sum(rate(urls_shortened_total[5m])) * 60",
           "legendFormat": "created"
         }
       ],
