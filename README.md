@@ -1,5 +1,13 @@
 # TrimMe URL Shortener (v1.1.1: Link API and client portal)
 
+> **Built by an agentic orchestrator.** This product was written and evolved by the
+> [SDLC Orchestrator](https://github.com/jitesh4career-wq/sdlc-orchestrator): agents for analysis, design, code,
+> review and docs, checked by build, test, acceptance and policy gates, with human approvals. Each release is a git
+> tag produced by one orchestrator run: `baseline-v1a` → `v1` → `v1.1` → `v1.1.1`. The run audit logs and reports
+> are in the orchestrator's [`docs/runs/`](https://github.com/jitesh4career-wq/sdlc-orchestrator/tree/main/docs/runs);
+> the human-owned acceptance tests (`src/test/resources/features/`) are the contract the agents had to pass.
+> The developer-setup scripts, the HTTPS tool subdomains, the Grafana API panels and some docs were added by hand.
+
 TrimMe is a Spring Boot 4.2 / Java 21 service that creates short links, redirects customers to the original page, and counts every click.
 
 - Client tools call a small JSON API with an **API key** to create, inspect and delete links. Each client sees only its own links.
