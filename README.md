@@ -527,7 +527,9 @@ What humans own in this repository: the acceptance features and steps, `pom.xml`
 
 `docker-compose.yml` starts the app behind Caddy (HTTPS) together with PostgreSQL, Redis, Mailpit, Prometheus and Grafana. It needs `APP_ADMIN_EMAIL` and `APP_ADMIN_INITIAL_PASSWORD` for the first portal admin.
 
-1. Create a `.env` file next to `docker-compose.yml` with at least `POSTGRES_PASSWORD`, `APP_ADMIN_EMAIL` and `APP_ADMIN_INITIAL_PASSWORD` (copy `.env.example` if present).
+1. Create `.env` from the template: `cp .env.example .env` (Windows: `copy .env.example .env`), then replace both
+   `change-me` values (`POSTGRES_PASSWORD`, `APP_ADMIN_INITIAL_PASSWORD`). `.env` is git-ignored; never commit it.
+   Compose refuses to start while a required value is missing.
 2. Map the host names (the app and its tools): `echo "127.0.0.1 trimme.test grafana.trimme.test prometheus.trimme.test mail.trimme.test" | sudo tee -a /etc/hosts` (macOS, Linux). Windows, in PowerShell as Administrator: `Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "127.0.0.1 trimme.test grafana.trimme.test prometheus.trimme.test mail.trimme.test"` (also when Docker runs in WSL: the browser runs in Windows).
 3. Start: `docker compose up -d --build`. Stop: `docker compose down`.
 4. Optionally trust Caddy's local certificate so the browser accepts `https://trimme.test`:
