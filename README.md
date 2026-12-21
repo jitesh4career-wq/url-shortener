@@ -25,23 +25,83 @@ This is release v1.1: the v1a Link API, the v1b client portal, and v1.1 hardenin
 11. [Limitations](#limitations)
 12. [Build and test](#build-and-test)
 13. [Run the whole stack in Docker](#run-the-whole-stack-in-docker)
-14. [Observability](#observability)
-15. [More documentation](#more-documentation)
+14. [Look at the database](#look-at-the-database)
+15. [Observability](#observability)
+16. [More documentation](#more-documentation)
 
 ## Run it
 
-You need JDK 21+, a PostgreSQL 17 database and a Redis (7 or 8). Docker is the easiest way to get both:
+> **Quickest way: one command to start, one to stop.** You need JDK 21+ and Docker running; nothing else to set up
+> first. From the repository root (`<folder you cloned into>/url-shortener`):
+>
+> | | macOS, Linux, WSL | Windows PowerShell |
+> |---|---|---|
+> | Start | `scripts/start-local.sh` | `powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1` |
+> | Stop | `scripts/stop-local.sh` | `powershell -ExecutionPolicy Bypass -File scripts\stop-local.ps1` |
+> | Stop and delete all local data | `scripts/stop-local.sh --purge` | `... scripts\stop-local.ps1 -Purge` |
+>
+> The start script:
+> 1. checks Java and Docker and says what is missing;
+> 2. **takes care of the domain**: if `trimme.test` is not in your hosts file, the macOS/Linux script asks to add it
+>    (your computer password, once); on Windows run the script once in PowerShell **as Administrator** to add it.
+>    Without it everything still works on `http://localhost`;
+> 3. starts PostgreSQL 17 and Redis 8 in Docker on free ports (5432 and 6379, or the next free ones, so it also works
+>    while the full Docker stack is running); data is kept in the volume `trimme-pg-data`;
+> 4. starts the service in the background and waits until it is healthy (log: `target/local-run.log`);
+> 5. prints the portal and Swagger URLs, an API key and the first admin's password.
+>
+> Running it again while TrimMe is up just says so. The sections below explain each step by hand.
+
+You need JDK 21+, a PostgreSQL 17 database and a Redis (7 or 8). Docker is the easiest way to get both, and the
+tests need it anyway.
+
+### Install Docker (once)
+
+| Platform | Install | Check |
+|---|---|---|
+| macOS | Docker Desktop for Mac (download from docker.com, or `brew install --cask docker`), then start it from Applications. If `docker` is not found in a new terminal: `export PATH="$HOME/.docker/bin:$PATH"` (add it to `~/.zshrc`). Free alternative: `brew install colima docker && colima start` | `docker info` |
+| Windows | Docker Desktop for Windows (download from docker.com, or `winget install Docker.DockerDesktop`); it sets up WSL 2 when asked. Restart, start Docker Desktop, and for WSL turn on *Settings → Resources → WSL integration* for your Ubuntu. Free alternative inside WSL: `sudo apt install -y docker.io` | `docker info` |
+| Linux | `sudo apt install -y docker.io docker-compose-v2 && sudo usermod -aG docker "$USER"` (log out and in again) | `docker info` |
+
+`docker info` must print a "Server" section; if it says it cannot connect, Docker is not running yet.
+
+### Start PostgreSQL and Redis
 
 ```bash
 docker run -d --name trimme-pg -p 5432:5432 \
-  -e POSTGRES_DB=urlshortener -e POSTGRES_USER=urlshortener -e POSTGRES_PASSWORD=dev postgres:17
+  -e POSTGRES_DB=urlshortener -e POSTGRES_USER=urlshortener -e POSTGRES_PASSWORD=dev \
+  -v trimme-pg-data:/var/lib/postgresql/data postgres:17
 docker run -d --name trimme-redis -p 6379:6379 redis:8
+docker ps          # both containers must show "Up"
 ```
 
-Start the service with a sandbox environment and a bootstrap API key (the key must start with `tm_test_` and contain only letters, digits and underscores):
+The named volume `trimme-pg-data` keeps the database when the container is removed. Day to day:
 
 ```bash
+docker stop trimme-pg trimme-redis      # stop (data kept)
+docker start trimme-pg trimme-redis     # start again, e.g. after a restart
+docker logs trimme-pg                   # see what a container is doing
+docker rm -f trimme-pg trimme-redis     # remove the containers (the volume and its data stay)
+docker volume rm trimme-pg-data         # delete the database for good
+```
+
+PowerShell: the same commands work; put each `docker run` on one line (PowerShell does not use `\` to continue
+lines). If port 5432 or 6379 is taken by a locally installed PostgreSQL or Redis, stop that service first.
+
+### Start the service
+
+Map the TrimMe domain to your machine once (Windows: add the same line to `C:\Windows\System32\drivers\etc\hosts`):
+
+```bash
+echo "127.0.0.1 trimme.test" | sudo tee -a /etc/hosts
+```
+
+Start the service with a sandbox environment and a bootstrap API key (the key must start with `tm_test_` and contain only letters, digits and underscores). Run the Maven Wrapper (`./mvnw`) from the **repository root**, `<folder you cloned into>/url-shortener` (the folder that contains `pom.xml` and `mvnw`). The examples assume you cloned into `~/workspace`:
+
+```bash
+cd ~/workspace/url-shortener      # <folder you cloned into>/url-shortener: the repository root, with pom.xml and mvnw
 export POSTGRES_PASSWORD=dev
+export APP_BASE_URL=http://trimme.test:8080        # used in shortUrl and Location
 export APP_ENVIRONMENT=sandbox
 export APP_SECURITY_BOOTSTRAP_CLIENT_KEY="tm_test_$(openssl rand -hex 16)"
 echo "$APP_SECURITY_BOOTSTRAP_CLIENT_KEY"      # this is your API key
@@ -51,32 +111,66 @@ echo "$APP_ADMIN_INITIAL_PASSWORD"             # sign in with this once, then ch
 ./mvnw spring-boot:run
 ```
 
-Then open `http://localhost:8080/admin/login` for the portal and `http://localhost:8080/swagger-ui.html` for the API sandbox. Without a mail server, client creation still works and the page tells you the email was not sent.
+Then open `http://trimme.test:8080/admin/login` for the portal and `http://trimme.test:8080/swagger-ui.html` for the API sandbox. Without a mail server, client creation still works and the page tells you the email was not sent.
 
-The service listens on `http://localhost:8080`. Flyway creates the schema at start-up, and the bootstrap client and its key are created idempotently (only the key's SHA-256 hash is stored).
+The service listens on port 8080 (`http://trimme.test:8080`). Flyway creates the schema at start-up, and the bootstrap client and its key are created idempotently (only the key's SHA-256 hash is stored).
 
 **Why `APP_ENVIRONMENT=sandbox`?** The default environment is `prod`, and `prod` refuses to start unless `app.base-url` is an `https://` URL. For plain local HTTP use `sandbox`. See [Configuration](#configuration).
 
 If Redis is not reachable at start-up the service logs a warning and still starts. Redirects then use PostgreSQL only.
 
+### On Windows
+
+**Recommended: WSL 2 (Ubuntu).** Install it once in PowerShell as Administrator with `wsl --install -d Ubuntu-24.04`,
+then install JDK 21 and git inside Ubuntu (`sudo apt install -y openjdk-21-jdk git`), clone into your Linux home
+(`~`, not `/mnt/c`, which is slow) and run **exactly the commands above** in the Ubuntu terminal. For Docker, use
+Docker Desktop with *Settings → Resources → WSL integration* turned on for Ubuntu. Add the hosts entry in
+**Windows**, because the browser runs there.
+
+**Native PowerShell** also works for the service and its tests. Before cloning, run
+`git config --global core.autocrlf input`. Then, with Docker Desktop running:
+
+```powershell
+docker run -d --name trimme-pg -p 5432:5432 -e POSTGRES_DB=urlshortener -e POSTGRES_USER=urlshortener -e POSTGRES_PASSWORD=dev -v trimme-pg-data:/var/lib/postgresql/data postgres:17
+docker run -d --name trimme-redis -p 6379:6379 redis:8
+
+# once, in PowerShell as Administrator: map the TrimMe domain (then continue in a normal PowerShell)
+Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "127.0.0.1 trimme.test"
+
+cd $HOME\workspace\url-shortener   # <folder you cloned into>\url-shortener: the repository root, with pom.xml and mvnw.cmd
+$env:POSTGRES_PASSWORD = "dev"
+$env:APP_ENVIRONMENT = "sandbox"
+$env:APP_BASE_URL = "http://trimme.test:8080"
+$env:APP_SECURITY_BOOTSTRAP_CLIENT_KEY = "tm_test_" + [guid]::NewGuid().ToString("N"); $env:APP_SECURITY_BOOTSTRAP_CLIENT_KEY
+$env:APP_ADMIN_EMAIL = "admin@trimme.test"
+$env:APP_ADMIN_INITIAL_PASSWORD = "Init-" + [guid]::NewGuid().ToString("N").Substring(0, 12); $env:APP_ADMIN_INITIAL_PASSWORD
+.\mvnw.cmd spring-boot:run
+```
+
+The curl examples below work in PowerShell with `curl.exe` (not the `curl` alias) or in Git Bash. Without Docker,
+install PostgreSQL 17 and Redis yourself (on Windows, most easily inside WSL) and skip the two `docker run` lines; the
+tests (`mvnw verify`) always need Docker.
+
 ## Quick start with curl
 
+The examples use the TrimMe domain `https://trimme.test` (the Docker stack, see [Run the whole stack in Docker](#run-the-whole-stack-in-docker)). With `./mvnw spring-boot:run` use `http://trimme.test:8080` instead; `shortUrl` and `Location` always use `app.base-url`.
+
 ```bash
-KEY="$APP_SECURITY_BOOTSTRAP_CLIENT_KEY"
+KEY="$APP_SECURITY_BOOTSTRAP_CLIENT_KEY"   # or a guest key from https://trimme.test/admin/login → Try as guest
 
 # 1. Create a short link
-curl -i -X POST http://localhost:8080/api/v1/urls \
+curl -i -X POST https://trimme.test/api/v1/urls \
   -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
   -d '{"url":"https://example.com/landing?utm_source=mail"}'
 
 # 2. Open it (no key needed); -i shows the 302 and the Location header
-curl -i http://localhost:8080/<code>
+curl -i https://trimme.test/<code>
 
 # 3. Look at its details and click count
-curl -s http://localhost:8080/api/v1/urls/<code> -H "Authorization: Bearer $KEY"
+curl -s https://trimme.test/api/v1/urls/<code> -H "Authorization: Bearer $KEY"
 
 # 4. Delete it
-curl -i -X DELETE http://localhost:8080/api/v1/urls/<code> -H "Authorization: Bearer $KEY"
+curl -i -X DELETE https://trimme.test/api/v1/urls/<code> -H "Authorization: Bearer $KEY"
 ```
 
 ## Endpoints
@@ -104,17 +198,17 @@ Request body (`Content-Type: application/json`, at most 8 KiB):
 Unknown JSON properties are ignored. A non-string `url` or `alias` (for example a number) gives `400`.
 
 ```bash
-curl -i -X POST http://localhost:8080/api/v1/urls \
+curl -i -X POST https://trimme.test/api/v1/urls \
   -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
   -d '{"url":"https://example.com/a?b=1","alias":"summer-sale"}'
 ```
 
 ```http
 HTTP/1.1 201
-Location: http://localhost:8080/api/v1/urls/summer-sale
+Location: https://trimme.test/api/v1/urls/summer-sale
 Content-Type: application/json
 
-{"code":"summer-sale","shortUrl":"http://localhost:8080/summer-sale","url":"https://example.com/a?b=1","createdAt":"2026-01-31T10:15:30.123Z"}
+{"code":"summer-sale","shortUrl":"https://trimme.test/summer-sale","url":"https://example.com/a?b=1","createdAt":"2026-01-31T10:15:30.123Z"}
 ```
 
 - `url` is returned exactly as submitted.
@@ -134,11 +228,11 @@ Content-Type: application/json
 ### Link details: `GET /api/v1/urls/{code}`
 
 ```bash
-curl -s http://localhost:8080/api/v1/urls/summer-sale -H "Authorization: Bearer $KEY"
+curl -s https://trimme.test/api/v1/urls/summer-sale -H "Authorization: Bearer $KEY"
 ```
 
 ```json
-{"code":"summer-sale","shortUrl":"http://localhost:8080/summer-sale","url":"https://example.com/a?b=1","createdAt":"2026-01-31T10:15:30.123Z","clickCount":2}
+{"code":"summer-sale","shortUrl":"https://trimme.test/summer-sale","url":"https://example.com/a?b=1","createdAt":"2026-01-31T10:15:30.123Z","clickCount":2}
 ```
 
 `clickCount` (a JSON number) includes every click already served, also those still waiting in Redis to be written to PostgreSQL.
@@ -154,7 +248,7 @@ curl -s http://localhost:8080/api/v1/urls/summer-sale -H "Authorization: Bearer 
 ### Delete a link: `DELETE /api/v1/urls/{code}`
 
 ```bash
-curl -i -X DELETE http://localhost:8080/api/v1/urls/summer-sale -H "Authorization: Bearer $KEY"
+curl -i -X DELETE https://trimme.test/api/v1/urls/summer-sale -H "Authorization: Bearer $KEY"
 ```
 
 ```http
@@ -176,7 +270,7 @@ The link is soft-deleted: the row stays as a tombstone, so **a deleted code is n
 No API key and no cookies.
 
 ```bash
-curl -i http://localhost:8080/summer-sale
+curl -i https://trimme.test/summer-sale
 ```
 
 ```http
@@ -286,7 +380,7 @@ Clients create, renew and revoke their keys in the [client portal](#client-porta
 
 ## Client portal
 
-Server-rendered pages (Thymeleaf, no JavaScript framework) under `/admin`, in the same application. Locally: `http://localhost:8080/admin/login`; in the Docker stack: `https://trimme.test/admin/login`.
+Server-rendered pages (Thymeleaf, no JavaScript framework) under `/admin`, in the same application. Locally: `http://trimme.test:8080/admin/login`; in the Docker stack: `https://trimme.test/admin/login`.
 
 **Signing in**
 
@@ -405,12 +499,16 @@ Still open:
 
 ## Build and test
 
-Needs JDK 21+ and **Docker running** (tests start throwaway PostgreSQL 17 and Redis 8 containers with Testcontainers).
+Needs JDK 21+ and **Docker running** (tests start throwaway PostgreSQL 17 and Redis 8 containers with Testcontainers). Run from the repository root (the folder with `pom.xml`); reports are written to its `target/` folder.
 
 ```bash
+cd ~/workspace/url-shortener                               # <folder you cloned into>/url-shortener
 ./mvnw verify                                              # unit + integration tests, JaCoCo, Checkstyle, SpotBugs
 ./mvnw verify -Pacceptance -Dacceptance.groups=greenfield,adminui  # Cucumber acceptance: v1a API and v1b portal
 ```
+
+Windows PowerShell: `.\mvnw.cmd verify` and `.\mvnw.cmd verify -Pacceptance "-Dacceptance.groups=greenfield,adminui"`
+(the quotes keep PowerShell from splitting the argument); in WSL use the commands above.
 
 | Tests | Where | Report |
 |---|---|---|
@@ -427,10 +525,11 @@ What humans own in this repository: the acceptance features and steps, `pom.xml`
 `docker-compose.yml` starts the app behind Caddy (HTTPS) together with PostgreSQL, Redis, Mailpit, Prometheus and Grafana. It needs `APP_ADMIN_EMAIL` and `APP_ADMIN_INITIAL_PASSWORD` for the first portal admin.
 
 1. Create a `.env` file next to `docker-compose.yml` with at least `POSTGRES_PASSWORD`, `APP_ADMIN_EMAIL` and `APP_ADMIN_INITIAL_PASSWORD` (copy `.env.example` if present).
-2. Map the host name: `echo "127.0.0.1 trimme.test" | sudo tee -a /etc/hosts`.
+2. Map the host names (the app and its tools): `echo "127.0.0.1 trimme.test grafana.trimme.test prometheus.trimme.test mail.trimme.test" | sudo tee -a /etc/hosts` (macOS, Linux). Windows, in PowerShell as Administrator: `Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "127.0.0.1 trimme.test grafana.trimme.test prometheus.trimme.test mail.trimme.test"` (also when Docker runs in WSL: the browser runs in Windows).
 3. Start: `docker compose up -d --build`. Stop: `docker compose down`.
 4. Optionally trust Caddy's local certificate so the browser accepts `https://trimme.test`:
    `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain data/caddy/data/caddy/pki/authorities/local/root.crt` (macOS).
+   Windows, in PowerShell as Administrator from the repository folder: `certutil -addstore -f Root data\caddy\data\caddy\pki\authorities\local\root.crt`.
 
 The compose file runs the app with `APP_ENVIRONMENT=sandbox` and `APP_BASE_URL=https://trimme.test`, and does not set a bootstrap key. Either create a key by hand ([`docs/operations.md`](docs/operations.md)) or add `APP_SECURITY_BOOTSTRAP_CLIENT_KEY: tm_test_...` to the `app` service environment.
 
@@ -438,11 +537,47 @@ The compose file runs the app with `APP_ENVIRONMENT=sandbox` and `APP_BASE_URL=h
 |---|---|
 | Short links and API | `https://trimme.test/<code>`, `https://trimme.test/api/v1/urls` |
 | Client portal, Swagger UI | `https://trimme.test/admin/login`, `https://trimme.test/swagger-ui.html` |
-| Mailpit (emails with temporary passwords) | `http://trimme.test:8025` |
-| Prometheus, Grafana | `http://trimme.test:9090`, `http://trimme.test:3000` |
+| Mailpit (emails with temporary passwords) | `https://mail.trimme.test` |
+| Grafana dashboard | `https://grafana.trimme.test/d/url-shortener/url-shortener` (viewing needs no login; admin `admin`/`admin`, changed at first sign-in) |
+| Prometheus | `https://prometheus.trimme.test` |
 | PostgreSQL, Redis | `trimme.test:5432`, `trimme.test:6379` |
 
+The tools have their own HTTPS subdomains because the stack sends an HSTS header for `trimme.test`: a browser that has opened the portal refuses plain HTTP on `trimme.test:<port>`. They also answer directly on `http://localhost:8025`, `:3000` and `:9090`.
+
 Through Caddy only `/actuator/health` is public; metrics stay inside the Docker network. Data lives in `data/` (git-ignored) and survives restarts. Redis runs with the append-only file so pending click counts survive a restart.
+
+## Look at the database
+
+Any PostgreSQL client works. A free, quick one for macOS and Windows is **DBeaver Community** (Apache-2.0):
+`brew install --cask dbeaver-community` (macOS) or `winget install dbeaver.dbeaver` (Windows). Then *New Database
+Connection → PostgreSQL* (let it download the driver once):
+
+| Setting | Docker stack | Local run (`scripts/start-local.sh`) |
+|---|---|---|
+| Host | `localhost` | `localhost` |
+| Port | `5432` | the port the script prints (`5432`, or the next free one, e.g. `5433` while the stack runs) |
+| Database / user | `urlshortener` / `urlshortener` | `urlshortener` / `urlshortener` |
+| Password | `POSTGRES_PASSWORD` from `.env` | `dev` |
+
+Without installing anything, use `psql` inside the container (Docker stack; for the local run use `trimme-pg`):
+
+```bash
+docker exec -it url-shortener-postgres-1 psql -U urlshortener -d urlshortener
+```
+
+```sql
+select code, url, click_count, created_at from links where deleted_at is null order by created_at desc limit 10;
+```
+
+| Table | Contents |
+|---|---|
+| `links` | Short codes, target URLs, click counts, soft-delete time |
+| `clients` | Clients and portal accounts (passwords hashed) |
+| `api_keys` | API keys, stored only as SHA-256 hashes |
+| `click_flush` | Bookkeeping for exactly-once click counting |
+| `flyway_schema_history` | Applied database migrations |
+
+Pending clicks wait in Redis for up to a second before they reach `links.click_count`.
 
 ## Observability
 

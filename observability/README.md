@@ -24,8 +24,8 @@ docker compose down             # stop and remove the containers
 ```
 
 - App: https://trimme.test (health: `/actuator/health`; host name set up in the main README)
-- Prometheus: http://trimme.test:9090/targets (`url-shortener` should be **UP**)
-- Grafana: http://trimme.test:3000 → Dashboards → URL Shortener
+- Prometheus: https://prometheus.trimme.test/targets (`url-shortener` should be **UP**)
+- Grafana: https://grafana.trimme.test → Dashboards → URL Shortener (direct link: https://grafana.trimme.test/d/url-shortener/url-shortener)
 
 After a code change, run `docker compose up -d --build` again to rebuild the app image.
 

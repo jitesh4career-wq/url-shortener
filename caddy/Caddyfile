@@ -1,5 +1,7 @@
-# HTTPS reverse proxy for the local stack. Caddy's own local CA issues the certificate for trimme.test
-# (trust it once, see README). HTTP on port 80 is redirected to HTTPS automatically.
+# HTTPS reverse proxy for the local stack. Caddy's own local CA issues the certificates for trimme.test and its
+# subdomains (trust it once, see README). HTTP on port 80 is redirected to HTTPS automatically.
+# The tools have their own subdomains: browsers that have seen the HSTS header of trimme.test refuse plain HTTP on
+# trimme.test:<port>, and the header does not include subdomains.
 {
 	local_certs
 }
@@ -16,4 +18,20 @@ trimme.test {
 	respond @internal 404
 
 	reverse_proxy app:8080
+}
+
+# Monitoring and email tools of the local stack (no login for viewing; local use only).
+grafana.trimme.test {
+	encode zstd gzip
+	reverse_proxy grafana:3000
+}
+
+prometheus.trimme.test {
+	encode zstd gzip
+	reverse_proxy prometheus:9090
+}
+
+mail.trimme.test {
+	encode zstd gzip
+	reverse_proxy mailpit:8025
 }

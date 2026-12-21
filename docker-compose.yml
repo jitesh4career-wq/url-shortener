@@ -1,9 +1,11 @@
 # The whole local stack in Docker:   docker compose up -d --build
 #   https://trimme.test         TrimMe (sandbox configuration), through Caddy; portal /admin, Swagger /swagger-ui.html
-#   http://trimme.test:8025     Mailpit (catches the app's emails)
-#   http://trimme.test:9090     Prometheus        http://trimme.test:3000   Grafana
-#   trimme.test:5432 PostgreSQL                   trimme.test:6379          Redis
-# One-time setup (see README): "127.0.0.1 trimme.test" in /etc/hosts, and trust Caddy's local certificate.
+#   https://mail.trimme.test    Mailpit (catches the app's emails)
+#   https://grafana.trimme.test Grafana           https://prometheus.trimme.test   Prometheus
+#   trimme.test:5432 PostgreSQL                   trimme.test:6379                 Redis
+#   (the tools also answer on http://localhost:8025, :3000 and :9090)
+# One-time setup (see README): "127.0.0.1 trimme.test grafana.trimme.test prometheus.trimme.test mail.trimme.test"
+# in /etc/hosts, and trust Caddy's local certificate.
 # Secrets come from .env (not committed); copy .env.example to .env first.
 # Data lives in ./data/<service> on your disk (git-ignored): it survives `docker compose down` and restarts.
 services:
@@ -76,7 +78,7 @@ services:
       timeout: 3s
       retries: 10
 
-  # Local email inbox (MIT): the app sends to mailpit:1025; read the emails at http://trimme.test:8025
+  # Local email inbox (MIT): the app sends to mailpit:1025; read the emails at https://mail.trimme.test
   mailpit:
     image: axllent/mailpit:latest
     ports:
@@ -110,6 +112,7 @@ services:
       # Local use only: viewers need no login; admin login is admin/admin, changed on first sign-in.
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SERVER_ROOT_URL: https://grafana.trimme.test    # served through Caddy; links and redirects use it
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
