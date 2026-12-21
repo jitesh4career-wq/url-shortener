@@ -365,6 +365,9 @@ Actuator exposes `health`, `info` and `prometheus` without a key. The Redis heal
 - **No update, expiry, listing, search or bulk create.** `PATCH` returns `405`, and `expiresInSeconds` in a request is ignored.
 - **No CORS.** The API is meant to be called by servers, not by browsers.
 - **Targets are not scanned** for malware or phishing, and private or internal hosts are allowed.
+- **Exactly-once limits.** A click that fell back to PostgreSQL during a Redis stall is reconciled by the instance
+  that served it, within 10 minutes (the token lifetime). If that instance stops first, or Redis is out for longer,
+  such a click can be counted twice; it is never lost.
 - **Click loss window.** After a hard crash of Redis, up to about one second of pending click counts can be lost (links and deletes are not affected). Graceful restarts lose nothing.
 - **Body size limit** is checked through the `Content-Length` header only; chunked bodies are left to the container limits.
 - Link details always show the PostgreSQL count only when Redis is down, so clicks still pending in Redis appear again once Redis is back.
@@ -379,7 +382,9 @@ Done in v1.1:
 - **B1 (partly):** added the Redis-outage integration test (create, redirect, details and click counting with Redis
   unreachable), the parallel-alias test (exactly one `201`, the rest `409`), the exactly-once click flush test, and
   unit tests for `LinkService`.
-- **M2:** Lettuce now rejects commands while Redis is disconnected, so a click is never replayed and counted twice.
+- **M2:** Lettuce now rejects commands while Redis is disconnected. Each click also carries a one-time token: Redis
+  counts it only once (a resend after reconnecting is ignored), and a click that fell back to PostgreSQL because Redis
+  timed out is taken back from PostgreSQL if Redis ran it late. Proven by `RedisPauseIT` (Redis frozen during clicks).
 - **M3:** the Hikari connection timeout is 2 s (a lost database answers `503` quickly); the scheduler pool is 2.
 
 Still open:

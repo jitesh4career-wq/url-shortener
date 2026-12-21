@@ -20,6 +20,15 @@ public class RedisContainerInitializer implements ApplicationContextInitializer<
         REDIS.start();
     }
 
+    /** Freezes Redis (connected but not answering), so commands time out and run late when it is resumed. */
+    static void pauseRedis() {
+        REDIS.getDockerClient().pauseContainerCmd(REDIS.getContainerId()).exec();
+    }
+
+    static void resumeRedis() {
+        REDIS.getDockerClient().unpauseContainerCmd(REDIS.getContainerId()).exec();
+    }
+
     @Override
     public void initialize(ConfigurableApplicationContext context) {
         if (context.getEnvironment().getProperty("test.redis.unreachable", Boolean.class, false)) {

@@ -1,37 +1,38 @@
-# Code review: TrimMe v1.1 hardening
+# Code review: TrimMe v1.1 hardening (round 2, after fix round 1)
 
-Run `run-20261220-173332-hardening`, task `review`. Scope: the configuration changes (Lettuce, Hikari) and the new
-tests added on top of tag `v1`.
+Run `run-20261220-173332-hardening`, task `review`, attempt 2. Round 1 approved with two majors; the product owner
+asked to fix them ("fix M1 and M2"). This round reviews the fix (`ClickService`, `ClickBuffer`, `LinkRepository`,
+`RedisPauseIT`, `ClickServiceTest`, `RedisClientConfigTest`, README) and the round-1 changes again.
 
-**Verdict: APPROVE.** No blockers. The change does what the change request asks, changes no API, page or schema
-behaviour, and all gates pass. Two major gaps remain in what the new tests prove; they are follow-ups, not blockers.
+**Verdict: APPROVE.** Both round-1 majors are resolved and proven by a test that fails without the fix. No blockers.
+One new major is about Redis capacity, not correctness; it is a follow-up.
 
-Evidence: `./mvnw verify` (74 unit, 17 integration tests; JaCoCo, Checkstyle, SpotBugs clean) and
+Evidence: `./mvnw verify` (80 unit, 18 integration tests; JaCoCo, Checkstyle, SpotBugs clean) and
 `./mvnw verify -Pacceptance -Dacceptance.groups=greenfield,adminui` (48 scenarios) pass.
 
-## 1. What is correct
+## 1. Round-1 findings
 
-- **Lettuce** (`RedisClientConfig`): uses `LettuceClientOptionsBuilderCustomizer`, so Spring Boot's own options
-  (500 ms connect timeout, socket options) are kept and only `REJECT_COMMANDS` and `autoReconnect` change. Replacing
-  `ClientOptions` would have silently dropped the connect timeout.
-- **Hikari**: `connection-timeout: 2000` is correctly a number of milliseconds (Hikari does not bind durations here),
-  with a comment saying so.
-- **`RedisDownIT`** really runs without Redis: the log shows the start-up warning and `RedisConnectionFailureException`
-  from the flush. It checks create, three redirects and details with `clickCount` 3, so the PostgreSQL fallback
-  counts every click.
-- **`ParallelAliasIT`**: eight requests released by one latch; asserts exactly one `201` and seven `409`, which
-  matches the `ON CONFLICT DO NOTHING` insert.
-- **`ClickFlushIT`**: the same batch id applied twice counts once, and a new batch adds on top (4 + 1 = 5); this is
-  the `click_flush` primary-key guard.
-- **`LinkServiceTest`**: 12 focused unit tests covering generated codes, collisions and giving up after five,
-  alias taken, validation, cache failure on create, the guest cap, details (flush, other client 404, deleted 410),
-  delete (gone marker, second delete 410 with a pending purge retried, 503 when the purge fails twice) and purge
-  reconciliation.
-- **Test isolation**: `RedisContainerInitializer` opts out only when `test.redis.unreachable=true`; every other test
-  still gets the shared container.
-- No acceptance files touched; no secrets added.
+| Finding | Status |
+|---|---|
+| M1 Redis timeout can double count a click | **Resolved.** Each increment carries a one-time token; the Lua script does `SET NX` on the token and the `HINCRBY` atomically, so a late or resent command counts once. A fallback click keeps its token and the next flush takes it back from PostgreSQL if Redis counted it after all. |
+| M2 no test proves the Redis behaviour | **Resolved.** `RedisPauseIT` freezes the real Redis container during three clicks and resumes it; the count is exactly 4. The coder showed that the same test fails with 7 when reconciliation is switched off, so the test detects the bug. `RedisClientConfigTest` checks `REJECT_COMMANDS`, auto-reconnect and that Boot's connect timeout is kept. |
+| m1-m4 (round 1) | Unchanged; still minor (see below). |
+| m5 orchestrator wording | Still present (see m6). |
 
-## 2. Findings
+## 2. What is correct in the fix
+
+- The token key `{clicks}:token:<uuid>` uses the same hash tag as the pending hash, so the script's keys share one
+  slot (cluster-safe).
+- Reconciliation runs at the start of every flush and in the details request, so `GET /api/v1/urls/{code}` shows the
+  corrected count. If Redis is still unreachable, the click stays queued for the next flush.
+- The queue is bounded (100 000) and the counter cannot go negative (`GREATEST(click_count + n, 0)`).
+- A click is never lost: every failure path either counts in Redis or in PostgreSQL, or returns `503`.
+- `RedisPauseIT` warms the increment script first, which matches production and avoids a false pass (a late
+  `EVALSHA` of an unknown script fails with `NOSCRIPT`). The container is resumed in `finally`.
+- The README states the remaining limits honestly (instance stops before reconciling, or an outage longer than the
+  10-minute token lifetime: a click can be counted twice, never lost).
+
+## 3. Findings
 
 ### Blocker
 
@@ -39,43 +40,40 @@ None.
 
 ### Major
 
-**M1. Double counting is reduced, not removed.** `REJECT_COMMANDS` covers a *disconnected* Redis. If Redis is
-connected but slow, `buffer.increment` can time out after 50 ms while the `INCR` still runs in Redis; `ClickService`
-then also adds the click in PostgreSQL, so it is counted twice. Rare, but the README wording ("never replayed and
-counted twice") is about the disconnect case only. Follow-up: make the increment idempotent per request (for example
-a request id in the batch), or accept and document the small over-count on Redis timeouts.
-
-**M2. The M2 fix itself has no test.** `RedisDownIT` proves the fallback works while Redis is down, but nothing
-proves that commands are rejected rather than queued, or that no click is replayed after Redis comes back. Follow-up:
-an integration test that pauses the Redis container (or uses a proxy such as Toxiproxy), records clicks, resumes it,
-and checks the count after a flush.
+**M3. One Redis key per click for 10 minutes.** Every click now writes a token key with a 600 s TTL in addition to
+the hash increment. At 1 000 clicks per second that is about 600 000 live keys (tens of MB) and twice the Redis
+writes. Correct, but it changes Redis sizing. Follow-up: make the TTL configurable, size Redis from a load test, and
+add a metric for keys or memory used by tokens.
 
 ### Minor
 
-- **m1.** With a Redis host that drops packets (instead of refusing), each command can still wait for the 500 ms
-  connect timeout before the fallback; `RedisDownIT` uses a refused port and does not cover this.
-- **m2.** `ParallelAliasIT` cannot guarantee that the eight requests overlap in the database; it still checks the
-  outcome, but a database-level test (parallel `LinkRepository.insert`) would prove the race more directly.
-- **m3.** `ClickFlushIT` tests the repository guard, not `ClickService.flush` (rotate, read, apply, finish), so a
-  crash between apply and finish is covered only by reasoning.
-- **m4.** A 2 s pool wait also turns short pool exhaustion under load into `503`s (pool size is the default 10).
-  Fine for now; size the pool from load tests.
-- **m5.** The chat prompt's answer template says "summary and decisions are enough" also for reviewers, although the
-  verdict is required (orchestrator wording, not product code).
+- **m1.** `wasCounted` deletes the token before the PostgreSQL correction succeeds. If the `DEL` times out but runs,
+  or the `addClicks(-1)` fails, the click is re-queued but its token is gone, so the next check says "not counted" and
+  the click stays counted twice. Rare; same direction as the documented limit (over-count, never loss).
+- **m2.** The overflow path of the uncertain-click queue (more than 100 000) has no unit test, and there is no metric
+  for the queue length.
+- **m3.** `docs/design.md` §9.3 (click counting) does not describe the token and reconciliation step yet.
+- **m4.** Round-1 m1: a Redis host that drops packets still costs up to the 500 ms connect timeout per command.
+- **m5.** Round-1 m2-m4 unchanged: `ParallelAliasIT` cannot force overlap in the database; `ClickFlushIT` tests the
+  repository guard only; a 2 s pool wait turns short pool exhaustion into `503`.
+- **m6.** Orchestrator wording (not product code): the fix-round and re-review prompts are headed "your previous
+  attempt failed ... the workspace was rolled back", which is not true for a fix round, and they name `docs/review.md`
+  instead of this task's `docs/review-v1.1.md`.
 
-## 3. Consistency with earlier decisions
+## 4. Consistency with earlier decisions
 
 | Decision | Status |
 |---|---|
-| implement-hardening.D1 (customizer keeps Boot options) | Met. |
-| implement-hardening.D2 (Hikari 2000 ms) | Met. |
-| implement-hardening.D3 (unreachable Redis per test) | Met; isolation verified. |
-| implement-hardening.D4 (flush test on the repository) | Met; see m3. |
-| implement-hardening.D5 (out-of-scope items listed) | Met in the README. |
-| v1 API and portal behaviour | Unchanged; 48 acceptance scenarios pass. |
+| implement-hardening.D1-D5 | Met. |
+| review.D2 (README claim limited to what is true) | Met: README rewritten for the token design and its limits. |
+| review-fix-1.D6 (token per click in one Lua script) | Met. |
+| review-fix-1.D7 (in-memory reconciliation, bounded) | Met; see m1, m2. |
+| review-fix-1.D8 (pause test with warm-up) | Met; the test fails without the fix. |
+| v1 API and portal behaviour | Unchanged; 48 acceptance scenarios pass; no schema change. |
 
-## 4. Follow-ups
+## 5. Follow-ups
 
-1. M2: a pause/resume Redis test for the rejected-commands behaviour.
-2. M1: decide between idempotent increments and documenting the over-count on Redis timeouts; fix the README wording.
-3. PostgreSQL-outage tests (still open from v1a).
+1. M3: configurable token TTL, Redis sizing from a load test, token metrics.
+2. m1: delete the token only after the PostgreSQL correction succeeds.
+3. m3: describe the token step in `docs/design.md` §9.3.
+4. Still open from v1a: PostgreSQL-outage tests, ports and adapters, problem+json outside MVC, chunked body limit.
